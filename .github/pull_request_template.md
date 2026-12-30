@@ -8,7 +8,7 @@
 
 ## Checklist
 
-- [ ] `npm run verify` passes
+- [ ] `make verify` passes
 - [ ] `README.md` and `docs/` still describe the app
 - [ ] `docs/threat-model.md` is updated when this touches links, sign-in, storage, or what a page can reach
 - [ ] `CHANGELOG.md` has an entry when a person who uses the app would notice

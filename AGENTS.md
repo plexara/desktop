@@ -10,13 +10,25 @@ Read these before you change anything:
 
 | Command | Use |
 |---|---|
-| `npm ci` | Install exactly what the lock file names |
-| `npm run verify` | Format, lint, types, unit tests and the running app. It has to pass before a commit |
+| `make setup` | Dependencies, and the hook that runs `make verify` before a push |
+| `make verify` | The gate. One line for each step that passes, the whole output of each that fails, also in `build/verify/` |
+| `make lint`, `make unit`, `make app`, ... | One step of it. `make help` lists them |
 | `npx vitest run test/unit/confine.test.ts` | One unit test file |
 | `npm run build && npx playwright test --project=app -g "permissions"` | One test of the running app |
-| `npm run package && npm run test:package` | The packaged app. Run it after a change to `electron-builder.yml`, to Electron or to the start of the app |
 
-`npm run build` empties `dist/` first, so do not run two commands that build at the same time.
+The build empties `dist/` first, so do not run two commands that build at the same time.
+
+## From a change to main
+
+Nobody reads the code before it is merged. The gates and the review below take that place, so they are not optional and an agent does not go around them.
+
+1. Work on a branch. Run the tests of what you change while you work.
+2. Run `make verify` when the work is done. A failure is explained and fixed, not run again until it passes.
+3. Have the whole diff reviewed by an agent that did not write it, for correctness and as an attacker. Fix what it finds, or write in the pull request why it is not a problem.
+4. Open the pull request. Say what you verified and how, and what you did not.
+5. When every check is green, squash and merge. Never merge with a check that failed, is missing or was skipped, and never use an administrator's rights to do it.
+
+These wait for the maintainer: mockups before a new screen is built, a change to what the README promises or to a decision in issue #1, a release, and anything that weakens a gate. That includes lowering a limit, removing a rule or a check, skipping a test, `SKIP`-like switches and `git push --no-verify`.
 
 ## Rules
 

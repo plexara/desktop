@@ -1,7 +1,7 @@
 import type { App, Session, WebContents } from 'electron';
 
 /** Refuses every permission a page can ask for, such as camera, location and USB devices. */
-export function refusePermissions(session: Session): void {
+function refusePermissions(session: Session): void {
   session.setPermissionRequestHandler((_contents, _permission, answer) => {
     answer(false);
   });
@@ -10,7 +10,7 @@ export function refusePermissions(session: Session): void {
 }
 
 /** Keeps a page where it was loaded: no navigation, no new windows and no `<webview>`. */
-export function refuseNavigation(contents: WebContents): void {
+function refuseNavigation(contents: WebContents): void {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-frame-navigate', (event) => {
     event.preventDefault();

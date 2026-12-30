@@ -6,7 +6,7 @@ export default defineConfig({
     coverage: {
       include: ['src/main/**/*.ts'],
       exclude: ['src/main/main.ts'], // starts the app: covered by test/app
-      thresholds: { branches: 90, functions: 90, lines: 90, statements: 90 },
+      thresholds: { perFile: true, branches: 90, functions: 90, lines: 90, statements: 90 },
     },
   },
 });

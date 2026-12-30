@@ -1,21 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { answerAppPage, appPageUrl } from '../../src/main/app-page.ts';
+import { answerAppPage, appPageUrl, appScheme } from '../../src/main/app-page.ts';
 
 const read = (name: string) => Promise.resolve(`content of ${name}`);
 
+describe('appScheme', () => {
+  it('has the rights of an https page and no exemption from the policy', () => {
+    expect(appScheme.privileges).toEqual({ standard: true, secure: true });
+  });
+});
+
 describe('answerAppPage', () => {
-  it('serves the page with a policy that allows no script and no other source', async () => {
+  it('serves the page with a policy that allows its stylesheet and nothing else', async () => {
     const response = await answerAppPage({ method: 'GET', url: appPageUrl }, read);
 
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('content of index.html');
     expect(response.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
-    const policy = response.headers.get('Content-Security-Policy');
-    expect(policy).toContain("default-src 'none'");
-    expect(policy).not.toContain('script-src');
-    expect(policy).not.toContain('unsafe');
+    expect(response.headers.get('Content-Security-Policy')?.split('; ')).toEqual([
+      "default-src 'none'",
+      "style-src 'self'",
+      "base-uri 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'none'",
+    ]);
   });
 
   it('serves the stylesheet as CSS', async () => {
@@ -25,6 +34,7 @@ describe('answerAppPage', () => {
     );
 
     expect(response.status).toBe(200);
+    expect(await response.text()).toBe('content of style.css');
     expect(response.headers.get('Content-Type')).toBe('text/css; charset=utf-8');
   });
 

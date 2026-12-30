@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "mutate": ["src/main/**/*.ts", "!src/main/main.ts"],
+  "ignorePatterns": [
+    "*",
+    "!src/**",
+    "!test/**",
+    "!package.json",
+    "!tsconfig.json",
+    "!vitest.config.ts"
+  ],
+  "reporters": ["clear-text"],
+  "clearTextReporter": {
+    "allowColor": false,
+    "logTests": false,
+    "reportTests": false
+  },
+  "tempDirName": "build/stryker",
+  "thresholds": {
+    "high": 100,
+    "low": 95,
+    "break": 95
+  }
+}

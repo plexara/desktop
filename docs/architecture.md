@@ -21,6 +21,7 @@ The app contains no copy of the portal. Each view loads it from its own system.
 | `src/main/confine.ts` | Refuses permissions, navigation, new windows and `<webview>` for every session and page the app creates |
 | `src/page/` | The app's own page. It has no script yet |
 | `scripts/build.ts` | Bundles the main process with esbuild and copies the page, into `dist/` |
+| `Makefile`, `scripts/step.sh` | The gate, `make verify`, and how one step of it runs |
 | `electron-builder.yml` | Packages and fuses |
 | `test/unit/` | Vitest, without Electron |
 | `test/app/` | Playwright, with the built app running |

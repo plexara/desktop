@@ -1,0 +1,10 @@
+#!/bin/sh
+# Runs `make verify` before a push. `make setup` turns this hook on.
+set -eu
+zero=0000000000000000000000000000000000000000
+verify=0
+while read -r ref oid _; do
+  case $ref in refs/tags/*) continue ;; esac
+  [ "$oid" = "$zero" ] || verify=1
+done
+[ "$verify" -eq 0 ] || make verify

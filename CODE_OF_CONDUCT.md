@@ -6,7 +6,7 @@ By participating in this project — opening issues, submitting pull requests, t
 
 ## Reporting
 
-To report a concern, contact the maintainers at **support@plexara.io** with the subject line beginning `[CONDUCT]`. Reports will be reviewed and investigated promptly and fairly. Maintainers are obligated to respect the privacy and safety of the reporter of any incident.
+To report a concern, contact the maintainers at [support@plexara.io](mailto:support@plexara.io) with the subject line beginning `[CONDUCT]`. Reports will be reviewed and investigated promptly and fairly. Maintainers are obligated to respect the privacy and safety of the reporter of any incident.
 
 ## Enforcement
 

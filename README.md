@@ -83,7 +83,7 @@ Send people your setup page, `https://<your Plexara address>/portal/desktop`. It
 
 The button on that page opens a link of this form:
 
-```
+```text
 plexara://connect?v=1&url=https%3A%2F%2Fdata.example.com&name=ACME
 ```
 
@@ -176,19 +176,18 @@ You need [Node.js](https://nodejs.org) 26. The exact version the builds use is i
 ```sh
 git clone https://github.com/plexara/desktop.git
 cd desktop
-npm ci
+make setup
 npm start
 ```
 
-The first start downloads Electron.
+`make setup` installs the dependencies and a hook that runs `make verify` before each push. The first start downloads Electron.
 
 | Command | What it does |
 |---|---|
 | `npm start` | Builds the app and runs it |
-| `npm run verify` | Everything below except packages. Run it before you push |
+| `make verify` | The gate: every check below and more. It takes about a minute and needs Docker |
+| `make help` | Lists each check, to run one by itself, such as `make lint` |
 | `npm run format` | Formats the code |
-| `npm run lint` | ESLint |
-| `npm run typecheck` | TypeScript |
 | `npm test` | Unit tests, with coverage |
 | `npm run test:app` | Builds the app and tests it while it runs |
 | `npm run package` | Makes unsigned packages for your computer in `release/` |

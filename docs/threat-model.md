@@ -70,7 +70,8 @@ Anybody can make the person's computer open a `plexara://` link. It is hostile u
 |---|---|---|
 | The installed app is used to run other code | Fuses, listed below | Built |
 | The app's files are changed after installing | ASAR integrity on macOS and Windows. Electron does not have it on Linux, where `.deb` and `.rpm` install files only an administrator can change | Built |
-| A harmful package from npm | Exact versions with a lock file, no install scripts, a week's wait before ordinary updates, a dependency review for each pull request | Built |
+| A harmful package from npm | Exact versions with a lock file, no install scripts, a week's wait before a new version, a dependency review for each pull request | Built |
+| A change that weakens a protection is merged unseen | Lint refuses the options that turn one off, tests of the running and the packaged app, and a branch rule that needs every check | Built |
 | A harmful GitHub Action | Actions pinned to a commit, the least permissions for each job, no secrets in the checks | Built |
 | A changed release or update | Signed packages from a protected environment, checksums and provenance | 5 |
 | Holes in an old Chromium | A supported Electron version, checked on a schedule | 5 |
