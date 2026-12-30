@@ -5,6 +5,7 @@ import { app, powerMonitor, protocol, safeStorage } from 'electron';
 
 import { answerAppPage, appScheme } from './app-page.ts';
 import { confineEverything } from './confine.ts';
+import { drawLogo } from './draw-logo.ts';
 import { WholeFile } from './file.ts';
 import { setAppMenu } from './menus.ts';
 import { Shell } from './shell.ts';
@@ -45,7 +46,9 @@ async function start(): Promise<void> {
     systems: await Systems.load(inData('systems.json'), !app.isPackaged),
     vault: await Vault.load(inData('sign-ins.json'), await findCipher()),
     placeFile: new WholeFile(inData('window.json')),
+    drawLogo,
   });
+  endInOrder(started);
   protocol.handle(
     appScheme.scheme,
     (request) =>
@@ -60,15 +63,37 @@ async function start(): Promise<void> {
   for (const link of waiting.splice(0)) await started.openLink(link);
 
   app.on('activate', () => void started.show());
+  powerMonitor.on('resume', () => {
+    started.wake();
+  });
+}
+
+/** Lets the pages ask about unsaved work, and then waits for what must not be cut off. */
+function endInOrder(started: Shell): void {
+  let state: 'open' | 'asking' | 'ending' = 'open';
+  app.on('before-quit', (event) => {
+    if (state === 'ending') return;
+    event.preventDefault();
+    if (state === 'asking') return;
+    state = 'asking';
+    void started
+      .leave()
+      .catch(() => true) // a fault must not keep the app from ending
+      .then((hasLeft) => {
+        state = hasLeft ? 'ending' : 'open';
+        // Not while Electron still handles this event: it would forget that the app is ending.
+        setImmediate(() => {
+          if (hasLeft) app.quit();
+        });
+      });
+  });
   app.on('will-quit', (event) => {
     event.preventDefault();
-    const patience = new Promise((resolve) => setTimeout(resolve, 5000));
+    // Longer than a renewal may take.
+    const patience = new Promise((resolve) => setTimeout(resolve, 20_000));
     void Promise.race([started.settle(), patience]).finally(() => {
       app.exit();
     });
-  });
-  powerMonitor.on('resume', () => {
-    started.wake();
   });
 }
 

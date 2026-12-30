@@ -211,7 +211,7 @@ sudo scripts/allow-sandbox.sh
 | Updates | electron-updater, from GitHub Releases |
 | Builds | GitHub Actions, on macOS, Windows and Linux |
 
-A Plexara system is not needed for development. The stand-in will answer the parts of the platform the app talks to, sign-in included. It comes with the second milestone.
+A Plexara system is not needed for development. The stand-in in `test/stand-in/` answers the parts of the platform the app talks to, sign-in included.
 
 [docs/architecture.md](docs/architecture.md) says how the code is arranged, and [docs/threat-model.md](docs/threat-model.md) what it defends against.
 

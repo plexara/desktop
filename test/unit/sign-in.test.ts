@@ -125,6 +125,7 @@ describe('SignIn', () => {
       ['unreachable', () => Promise.resolve(Response.json(null))],
       ['unreachable', () => Promise.resolve(Response.json({ credential: 7 }))],
       ['unreachable', () => Promise.resolve(Response.json({ credential: '' }))],
+      ['unreachable', () => Promise.resolve(Response.json({ credential: 'x'.repeat(65_536) }))],
     ];
     for (const [outcome, answer] of answers) {
       stored = 'kept';
@@ -199,7 +200,8 @@ describe('SignIn', () => {
         delete: () => (isBroken ? Promise.reject(new Error('EIO')) : Promise.resolve()),
       },
     });
-    await expect(signIn.renew()).rejects.toThrow('EIO');
+    expect(await signIn.renew()).toBe('refused');
+    await signIn.end();
     isBroken = false;
     expect(await signIn.renew()).toBe('refused');
   });

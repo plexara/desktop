@@ -10,6 +10,7 @@ function createSession() {
     setPermissionRequestHandler: vi.fn<Session['setPermissionRequestHandler']>(),
     setPermissionCheckHandler: vi.fn<Session['setPermissionCheckHandler']>(),
     setDevicePermissionHandler: vi.fn<Session['setDevicePermissionHandler']>(),
+    setSpellCheckerEnabled: vi.fn(),
   });
 }
 
@@ -47,6 +48,30 @@ describe('confineEverything', () => {
     const download = { preventDefault: vi.fn() };
     session.emit('will-download', download);
     expect(download.preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it('gives no certificate of the computer to a page', () => {
+    const app = new EventEmitter();
+    confineEverything(app as App);
+    const event = { preventDefault: vi.fn() };
+    const choose = vi.fn();
+    app.emit('select-client-certificate', event, null, 'https://example.com/', [{}], choose);
+    expect(event.preventDefault).toHaveBeenCalledOnce(); // or Electron takes the first
+    expect(choose).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it.each([
+    ['darwin', true],
+    ['win32', false],
+    ['linux', false],
+  ])('checks the spelling only where nothing is downloaded for it: %s', (platform, isOn) => {
+    const app = new EventEmitter();
+    confineEverything(app as App);
+    const session = createSession();
+    vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
+    app.emit('session-created', session);
+    vi.unstubAllGlobals();
+    expect(session.setSpellCheckerEnabled).toHaveBeenCalledExactlyOnceWith(isOn);
   });
 
   it('refuses new windows, navigation, redirects and webviews in a page created later', () => {

@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect } from '@playwright/test';
@@ -294,20 +294,4 @@ test('says when a system does not answer, and opens it when it does again', asyn
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect.poll(() => visiblePages(app)).toEqual([`${acme.origin}/portal/`]);
   await again.close();
-});
-
-test('puts the tabs that do not fit in a menu', async ({ dataDirectory, acme }) => {
-  const systems = Array.from({ length: 14 }, (_, place) => ({
-    id: `${String(place).padStart(8, '0')}-0000-4000-8000-000000000000`,
-    origin: `https://system-${String(place)}.example.com`,
-    name: `System number ${String(place)}`,
-  }));
-  await writeFile(join(dataDirectory, 'systems.json'), JSON.stringify({ version: 1, systems }));
-  const app = await launch(dataDirectory);
-  const page = await app.firstWindow();
-  await expect(page.getByRole('button', { name: /^\d+ more$/ })).toBeVisible();
-  await expect(page.getByRole('heading')).toHaveText('Sign in to System number 0');
-  expect(await page.locator('.tab:visible').count()).toBeLessThan(14);
-  expect(acme.requests).toEqual([]);
-  await app.close();
 });

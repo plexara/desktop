@@ -31,6 +31,8 @@ export interface StandIn {
   readonly devices: Set<Device>;
   /** The method and path of each request. Queries are left out, because they hold secrets. */
   readonly requests: string[];
+  /** What answers each request. A test puts something hostile in the place of one. */
+  readonly routes: Record<string, Handler>;
   /** Ends every cookie, as their 15 minutes do. */
   expireCookies(): void;
   close(): Promise<void>;
@@ -56,6 +58,7 @@ export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): 
   const codes = new Map<string, { challenge: string; device: string; real: string[] }>();
   const devices = new Set<Device>();
   const requests: string[] = [];
+  const openToken = secret();
 
   const setupLink = () =>
     `plexara://connect?v=1&url=${encodeURIComponent(standIn.origin)}&name=${encodeURIComponent(name)}`;
@@ -83,10 +86,20 @@ export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): 
       sendJson(response, device ? 200 : 401, device ? { name: 'Ana', device: device.name } : {});
     },
     'GET /portal/desktop': (_request, response) => {
-      const link = standIn.openLink === undefined ? setupLink() : '/portal/desktop/open';
-      sendPage(response, 'Plexara Desktop', `<a href="${escape(link)}">Set up the app</a>`);
+      const open =
+        standIn.openLink === undefined
+          ? `<a href="${escape(setupLink())}">Set up the app</a>`
+          : `<form method="post" action="/portal/desktop/open">
+               <input type="hidden" name="token" value="${openToken}"><button>Set up the app</button>
+             </form>`;
+      sendPage(response, 'Plexara Desktop', open);
     },
-    'GET /portal/desktop/open': (_request, response) => {
+    'POST /portal/desktop/open': async (request, response) => {
+      // Another website cannot read the token, so it cannot have the app opened.
+      if (new URLSearchParams(await text(request)).get('token') !== openToken) {
+        sendJson(response, 403, {});
+        return;
+      }
       standIn.openLink?.(setupLink());
       sendPage(response, 'Plexara Desktop', '<p>Go to the app.</p>');
     },
@@ -179,7 +192,12 @@ export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): 
   };
 
   const server = createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://stand-in');
+    const url = URL.parse(`http://stand-in${request.url ?? '/'}`);
+    // Another website can have its own name lead here.
+    if (url === null || `http://${request.headers.host ?? ''}` !== standIn.origin) {
+      sendJson(response, 400, {});
+      return;
+    }
     const route = `${request.method ?? ''} ${url.pathname}`;
     requests.push(route);
     const isOwn =
@@ -211,6 +229,7 @@ export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): 
     renewalTime: 0,
     devices,
     requests,
+    routes,
     expireCookies: () => {
       for (const device of devices) device.cookies.clear();
     },

@@ -1,4 +1,4 @@
-import { readObject } from './json.ts';
+import { readAnswer, readAtMost } from './answer.ts';
 import type { JsonObject } from './json.ts';
 
 export type Fetch = (address: string, options: RequestInit) => Promise<Response>;
@@ -10,7 +10,6 @@ export interface Logo {
 }
 
 const patience = 15_000;
-const maxBrandingLength = 64 * 1024;
 const maxLogoLength = 1024 * 1024; // the limit of the platform
 const imageTypes = /^image\/(svg\+xml|png|jpeg|webp|gif|x-icon|vnd\.microsoft\.icon)$/;
 
@@ -21,12 +20,6 @@ export function ask(fetch: Fetch, address: string): Promise<Response> {
     redirect: 'error',
     signal: AbortSignal.timeout(patience),
   });
-}
-
-/** What a system says about itself without a sign-in. */
-export async function readBranding(answer: Response): Promise<JsonObject | undefined> {
-  const data = await readAtMost(answer, maxBrandingLength);
-  return data && readObject(data.toString());
 }
 
 export function brandingAddress(origin: string): string {
@@ -40,7 +33,7 @@ export async function fetchLogo(
   fetch: Fetch,
 ): Promise<Logo | undefined> {
   try {
-    const branding = await readBranding(await ask(fetch, brandingAddress(origin)));
+    const branding = await readAnswer(await ask(fetch, brandingAddress(origin)));
     const address = branding && findLogo(branding, origin, isDark);
     return address === undefined ? undefined : await readLogo(await ask(fetch, address));
   } catch {
@@ -63,19 +56,4 @@ async function readLogo(answer: Response): Promise<Logo | undefined> {
   if (!answer.ok || !imageTypes.test(type)) return undefined;
   const data = await readAtMost(answer, maxLogoLength);
   return data && { type, data };
-}
-
-/** Reads no more than was expected, whatever the server sends. */
-async function readAtMost(
-  answer: Response,
-  limit: number,
-): Promise<Buffer<ArrayBuffer> | undefined> {
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for await (const chunk of (answer.body ?? []) as AsyncIterable<Uint8Array>) {
-    length += chunk.length;
-    if (length > limit) return undefined;
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
 }

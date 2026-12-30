@@ -9,6 +9,7 @@ import { setAppMenu, showEditMenu } from '../../src/main/menus.ts';
 import { Shell } from '../../src/main/shell.ts';
 import { Systems } from '../../src/main/systems.ts';
 import { Vault } from '../../src/main/vault.ts';
+import type { ShellState } from '../../src/shared/shell.ts';
 import * as electron from './electron.ts';
 import { temporaryPath } from './temporary.ts';
 
@@ -17,7 +18,10 @@ vi.mock('electron', () => import('./electron.ts'));
 const { BrowserWindow, choose, clipboard, dialog, FakeContents, menus } = electron;
 type Contents = InstanceType<typeof FakeContents>;
 
-beforeEach(electron.resetElectron);
+beforeEach(() => {
+  vi.useRealTimers();
+  electron.resetElectron();
+});
 
 /** The page of a system, and the rules that Electron would ask about it. */
 async function openPage() {
@@ -27,7 +31,12 @@ async function openPage() {
   const systems = await Systems.load(`${path}systems.json`, true);
   await systems.add('https://data.example.com', 'ACME');
   const vault = await Vault.load(`${path}sign-ins.json`, undefined);
-  const shell = new Shell({ systems, vault, placeFile: new WholeFile(`${path}window.json`) });
+  const shell = new Shell({
+    systems,
+    vault,
+    placeFile: new WholeFile(`${path}window.json`),
+    drawLogo: () => Promise.resolve(undefined),
+  });
   await shell.show();
   const contents = electron.WebContentsView.all[0]?.webContents;
   if (contents === undefined) throw new Error('there is no view');
@@ -42,7 +51,7 @@ async function openPage() {
   };
   const session = electron.sessions.get(`persist:system-${systems.all[0]?.id ?? ''}`);
   if (session === undefined) throw new Error('there is no session');
-  return { app, contents, open, session, window: BrowserWindow.all[0] };
+  return { app, shell, systems, contents, open, session, window: BrowserWindow.all[0] };
 }
 
 describe('the page of a system', () => {
@@ -50,17 +59,32 @@ describe('the page of a system', () => {
     const { contents, open } = await openPage();
     const answer = open(contents, 'https://data.example.com/portal/a');
     expect(answer).toMatchObject({ action: 'allow', outlivesOpener: true });
-    const options = { webPreferences: { sandbox: true }, webContents: {} };
+    const made = new FakeContents();
+    // A page chooses these in the third argument of `window.open`.
+    const chosen = { frame: false, alwaysOnTop: true, closable: false, webPreferences: {} };
+    const options = { ...chosen, webContents: made };
     const second = answer.createWindow?.(options) as unknown as Contents;
     const window = BrowserWindow.all.at(-1);
     expect(second).toBe(window?.webContents);
-    expect(window?.options).toEqual({ ...options, width: 1100, height: 760, title: 'ACME' });
+    expect(second).toBe(made);
+    expect(window?.options).toEqual({
+      webContents: made,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        disableDialogs: true,
+      },
+      width: 1100,
+      height: 760,
+      title: 'ACME',
+    });
 
     expect(open(second, 'https://example.com/')).toEqual({ action: 'deny' });
     expect(electron.shell.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/');
     const next = open(second, 'https://data.example.com/portal/b');
     expect(next).toMatchObject({ action: 'allow', outlivesOpener: true });
-    next.createWindow?.(options);
+    next.createWindow?.({});
     expect(BrowserWindow.all).toHaveLength(3);
     second.emit('context-menu', {}, { ...parameters, linkURL: 'https://example.com/' });
     expect(menus.shown).toHaveLength(1);
@@ -93,14 +117,14 @@ describe('the page of a system', () => {
   it('asks before work that is not saved is lost', async () => {
     const { contents } = await openPage();
     const event = { preventDefault: vi.fn() };
-    contents.emit('will-prevent-unload', event);
-    expect(event.preventDefault).not.toHaveBeenCalled();
     dialog.showMessageBoxSync.mockReturnValueOnce(0);
+    contents.emit('will-prevent-unload', event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
     contents.emit('will-prevent-unload', event);
     expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(dialog.showMessageBoxSync).toHaveBeenLastCalledWith({
       type: 'question',
-      message: 'Leave this page?',
+      message: 'Leave this page of ACME?',
       detail: 'What you did not save is lost.',
       buttons: ['Leave', 'Stay'],
       defaultId: 1,
@@ -116,6 +140,106 @@ const parameters = {
   selectionText: '',
   dictionarySuggestions: [] as string[],
 };
+
+describe('a page that asks without end', () => {
+  const ask = (contents: Contents) => {
+    contents.emit('will-prevent-unload', { preventDefault: vi.fn() });
+    return dialog.showMessageBoxSync.mock.calls.length;
+  };
+
+  it('is quiet for a moment after the person chose to stay', async () => {
+    const { contents, shell } = await openPage();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    expect(ask(contents)).toBe(1);
+    vi.advanceTimersByTime(2999);
+    expect(ask(contents)).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect(ask(contents)).toBe(2);
+    // What the person does is not what the page does.
+    await shell.reload();
+    expect(ask(contents)).toBe(3);
+    shell.selectPlace(0);
+    const { webContents } = BrowserWindow.all[0] ?? {};
+    const id = (webContents?.send.mock.lastCall?.[1] as ShellState).tabs[0]?.id;
+    electron.ipcMain.emit(
+      'shell:act',
+      { sender: webContents, senderFrame: webContents?.mainFrame },
+      { do: 'tab-menu', id },
+    );
+    choose(menus.shown, 'Reload');
+    expect(ask(contents)).toBe(4);
+    dialog.showMessageBoxSync.mockReturnValueOnce(0);
+    vi.advanceTimersByTime(3000);
+    expect(ask(contents)).toBe(5);
+    expect(ask(contents)).toBe(6); // after Leave it may ask again
+    contents.isUnsaved = true;
+    expect(await shell.leave()).toBe(false);
+    expect(dialog.showMessageBoxSync).toHaveBeenCalledTimes(7);
+  });
+});
+
+describe('the end of the app', () => {
+  it('ends every page, or opens them again when the person stays at one', async () => {
+    const { shell, contents, systems } = await openPage();
+    const other = await systems.add('https://other.example.com', 'Other');
+    expect(systems.all).toHaveLength(2);
+    expect(other.name).toBe('Other');
+    contents.isUnsaved = true;
+    shell.selectPlace(1);
+    BrowserWindow.all[0]?.close(); // as elsewhere than on macOS, where this ends the app
+    expect(await shell.leave()).toBe(false);
+    expect(dialog.showMessageBoxSync).toHaveBeenCalledOnce();
+    expect(BrowserWindow.all).toHaveLength(2);
+    expect(contents.isDestroyed()).toBe(false);
+    dialog.showMessageBoxSync.mockReturnValueOnce(0);
+    expect(await shell.leave()).toBe(true);
+    expect(contents.isDestroyed()).toBe(true);
+  });
+
+  it('asks for a window that opened after the page of its tab ended', async () => {
+    const { shell, contents, open } = await openPage();
+    contents.emit('did-navigate', {}, 'https://data.example.com/portal/', 200);
+    const answer = open(contents, 'https://data.example.com/portal/a');
+    expect(await shell.leave()).toBe(true);
+    const late = answer.createWindow?.({}) as unknown as Contents;
+    expect(open(late, 'https://data.example.com/portal/b')).toEqual({ action: 'deny' });
+    late.isUnsaved = true;
+    late.close({ waitForBeforeUnload: true });
+    expect(dialog.showMessageBoxSync).toHaveBeenCalledOnce();
+    expect(shell.activeContents).toBeUndefined();
+    expect(late.isDestroyed()).toBe(false);
+  });
+});
+
+describe('a second window', () => {
+  it('has the name of its system and an ordinary place, whatever the page wants', async () => {
+    const { contents, open, systems } = await openPage();
+    open(contents, 'https://data.example.com/portal/a').createWindow?.({});
+    const second = BrowserWindow.all.at(-1);
+    await systems.rename(systems.all[0]?.id ?? '', 'Our data');
+    const event = { preventDefault: vi.fn() };
+    second?.emit('page-title-updated', event, 'Plexara Desktop');
+    second?.webContents.emit('content-bounds-updated', event, { x: 0, y: 0 });
+    expect(event.preventDefault).toHaveBeenCalledTimes(2);
+    expect(second?.setTitle).toHaveBeenCalledExactlyOnceWith('Our data');
+  });
+
+  it('is what Reload and the zoom are about while it is in front', async () => {
+    const { contents, open, shell } = await openPage();
+    open(contents, 'https://data.example.com/portal/a').createWindow?.({});
+    const second = BrowserWindow.all.at(-1);
+    BrowserWindow.focused = second ?? null;
+    setAppMenu(shell);
+    choose(menus.app, 'Zoom In');
+    choose(menus.app, 'Reload');
+    expect(second?.webContents.zoomLevel).toBe(0.5);
+    expect(second?.webContents.reload).toHaveBeenCalledOnce();
+    BrowserWindow.focused = BrowserWindow.all[0] ?? null;
+    choose(menus.app, 'Reload');
+    expect(shell.activeContents).toBeUndefined();
+    expect(second?.webContents.reload).toHaveBeenCalledOnce();
+  });
+});
 
 describe('setAppMenu', () => {
   const outline = (items: MenuItemConstructorOptions[]): unknown[] =>

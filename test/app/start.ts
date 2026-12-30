@@ -5,10 +5,27 @@ import { testArguments, withDataDirectory } from '../launch.ts';
 import { startStandIn } from '../stand-in/server.ts';
 import type { StandIn } from '../stand-in/server.ts';
 
+/** The errors that no code of the app caught, in the test that runs. */
+const uncaught: string[] = [];
+
 export async function launch(dataDirectory: string, ...extra: string[]) {
   const app = await _electron.launch({
     args: ['.', ...testArguments(dataDirectory), ...extra],
     chromiumSandbox: true,
+  });
+  // An error that nobody catches would show a box and wait. Here it fails the test.
+  await app.evaluate(() => {
+    process.on('uncaughtException', (error) => {
+      process.stderr.write(`UNCAUGHT ${error.stack ?? String(error)}\n`);
+    });
+    process.on('unhandledRejection', (reason) => {
+      process.stderr.write(
+        `UNCAUGHT ${reason instanceof Error ? (reason.stack ?? '') : String(reason)}\n`,
+      );
+    });
+  });
+  app.process().stderr?.on('data', (data: Buffer) => {
+    if (data.includes('UNCAUGHT')) uncaught.push(data.toString());
   });
   await app.evaluate(({ shell }) => {
     const opened: string[] = [];
@@ -22,6 +39,7 @@ export async function launch(dataDirectory: string, ...extra: string[]) {
 }
 
 interface Fixtures {
+  noErrors: undefined;
   dataDirectory: string;
   app: ElectronApplication;
   page: Page;
@@ -29,6 +47,15 @@ interface Fixtures {
 }
 
 export const test = base.extend<Fixtures>({
+  noErrors: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured argument
+    async ({}, use) => {
+      uncaught.length = 0;
+      await use(undefined);
+      expect(uncaught).toEqual([]);
+    },
+    { auto: true },
+  ],
   // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured argument
   dataDirectory: async ({}, use) => {
     await withDataDirectory(use);
@@ -97,6 +124,28 @@ export async function findPortal(app: ElectronApplication, system: StandIn): Pro
     .toBeDefined();
   if (portal === undefined) throw new Error('the system has no page');
   return portal;
+}
+
+/** Shows no menu, and keeps it for `choose`. A menu of the system is out of a test's reach. */
+export async function catchMenus(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ Menu }) => {
+    Menu.prototype.popup = function () {
+      Object.assign(globalThis, { menu: this });
+    };
+  });
+}
+
+type Caught = typeof globalThis & { menu?: Electron.Menu };
+
+/** Chooses an item of the menu that the app showed last, and gives the names of them all. */
+export async function choose(app: ElectronApplication, label: string): Promise<string[]> {
+  await expect.poll(() => app.evaluate(() => (globalThis as Caught).menu !== undefined)).toBe(true);
+  return app.evaluate((_electron, wanted) => {
+    const items = (globalThis as Caught).menu?.items ?? [];
+    delete (globalThis as Caught).menu;
+    items.find((item) => item.label === wanted)?.click();
+    return items.map((item) => item.label);
+  }, label);
 }
 
 /** Which pages are in sight below the tabs. */

@@ -13,7 +13,7 @@ import {
   session,
   shell,
 } from 'electron';
-import type { WebContents } from 'electron';
+import type { WebContents, WebContentsView } from 'electron';
 
 import { stripHeight } from '../shared/shell.ts';
 import type { Action } from '../shared/shell.ts';
@@ -22,7 +22,7 @@ import { answerLogo, appPageUrl } from './app-page.ts';
 import { fetchLogo } from './branding.ts';
 import type { Fetch, Logo } from './branding.ts';
 import { checkSystem } from './check-system.ts';
-import { permitPage, permitSession } from './confine.ts';
+import { permitSession } from './confine.ts';
 import { openOutside as openAddress } from './external.ts';
 import type { WholeFile } from './file.ts';
 import { readLink } from './links.ts';
@@ -32,15 +32,18 @@ import { describeShell } from './shell-state.ts';
 import type { Offer } from './shell-state.ts';
 import { SignIn } from './sign-in.ts';
 import type { System, Systems } from './systems.ts';
-import { Tab } from './tab.ts';
+import { pagePreferences, Tab } from './tab.ts';
 import type { Vault } from './vault.ts';
 
 export interface ShellOptions {
   systems: Systems;
   vault: Vault;
   placeFile: WholeFile;
+  /** Makes a bitmap of a logo, away from the page of the app. */
+  drawLogo: (logo: Logo) => Promise<Logo | undefined>;
 }
 
+const quietAfterStay = 3000;
 const preload = join(import.meta.dirname, 'preload.cjs');
 const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false } as const;
 
@@ -49,6 +52,11 @@ export class Shell {
   readonly #systems: Systems;
   readonly #vault: Vault;
   readonly #placeFile: WholeFile;
+  readonly #drawLogo: ShellOptions['drawLogo'];
+  /** Sign-outs and removals that have not ended. */
+  readonly #running = new Set<Promise<void>>();
+  /** Until when a system may not ask again about unsaved work. */
+  readonly #quietUntil = new Map<string, number>();
   readonly #tabs = new Map<string, Tab>();
   /** By the address that the page uses. A new logo has a new address, so that the page draws it. */
   readonly #logos = new Map<string, Logo>();
@@ -58,7 +66,8 @@ export class Shell {
   #renamingId: string | undefined;
   #offer: Offer | undefined;
 
-  constructor({ systems, vault, placeFile }: ShellOptions) {
+  constructor({ systems, vault, placeFile, drawLogo }: ShellOptions) {
+    this.#drawLogo = drawLogo;
     this.#systems = systems;
     this.#vault = vault;
     this.#placeFile = placeFile;
@@ -133,11 +142,22 @@ export class Shell {
   /** The page that View > Reload and the zoom act on. */
   get activeContents(): WebContents | undefined {
     const tab = this.#activeTab;
-    return tab?.phase.kind === 'open' ? tab.view.webContents : undefined;
+    // While the app ends, a page may have ended before the next one asks.
+    const hasPage = tab?.phase.kind === 'open' && !tab.contents.isDestroyed();
+    return this.#secondInFront ?? (hasPage ? tab.contents : undefined);
   }
 
   async reload(): Promise<void> {
-    await this.#activeTab?.reload();
+    const second = this.#secondInFront;
+    if (this.#activeId !== undefined) this.#quietUntil.delete(this.#activeId);
+    if (second === undefined) await this.#activeTab?.reload();
+    else second.reload();
+  }
+
+  /** The page of a second window, when that is the one the person works in. */
+  get #secondInFront(): WebContents | undefined {
+    const window = BrowserWindow.getFocusedWindow();
+    return window === null || window === this.#window ? undefined : window.webContents;
   }
 
   /** Answers the page's request for a logo that it was told of. */
@@ -150,11 +170,25 @@ export class Shell {
     for (const tab of this.#tabs.values()) void tab.wake();
   }
 
+  /** Ends every page before the app ends. Answers whether the person let them all go. */
+  async leave(): Promise<boolean> {
+    this.#quietUntil.clear();
+    for (const [id, tab] of this.#tabs) {
+      if (await tab.leave()) continue;
+      for (const other of this.#tabs.values()) other.comeBack();
+      this.select(id);
+      await this.show();
+      return false;
+    }
+    return true;
+  }
+
   /**
    * Waits for what must not be cut off by the end of the app. A renewal replaces the credential at
    * the system, and the old one is worth nothing a minute later.
    */
   async settle(): Promise<void> {
+    await Promise.all([...this.#running]);
     await Promise.all([...this.#tabs.values()].map((tab) => tab.signIn.settle()));
     await Promise.all([this.#vault.settle(), this.#systems.settle(), this.#placeFile.settle()]);
   }
@@ -239,14 +273,25 @@ export class Shell {
         this.#window?.webContents.focus();
         this.#draw();
       },
-      reload: () => void tab.reload(),
+      reload: () => {
+        this.#quietUntil.delete(id);
+        void tab.reload();
+      },
       move: (step) => void this.#act({ do: 'move', id, place: place + step }),
-      signOut: () => void tab.signOut(),
-      remove: () => void this.#remove(system, tab),
+      signOut: () => {
+        this.#run(tab.signOut());
+      },
+      remove: () => void this.#askToRemove(system, tab),
     });
   }
 
-  async #remove(system: System, tab: Tab): Promise<void> {
+  /** Keeps something that the end of the app has to wait for. */
+  #run(work: Promise<void>): void {
+    const done = work.catch(() => undefined).finally(() => this.#running.delete(done));
+    this.#running.add(done);
+  }
+
+  async #askToRemove(system: System, tab: Tab): Promise<void> {
     if (this.#window === undefined) return;
     const { response } = await dialog.showMessageBox(this.#window, {
       type: 'warning',
@@ -256,10 +301,13 @@ export class Shell {
       defaultId: 1,
       cancelId: 1,
     });
-    if (response !== 0 || !this.#tabs.has(system.id)) return;
+    if (response === 0 && this.#tabs.has(system.id)) this.#run(this.#remove(system, tab));
+  }
+
+  async #remove(system: System, tab: Tab): Promise<void> {
     const place = this.#systems.all.indexOf(system);
     await tab.signOut();
-    this.#window.contentView.removeChildView(tab.view);
+    this.#takeAway(tab.view);
     this.#tabs.delete(system.id);
     this.#forgetLogo(system.id);
     tab.close();
@@ -269,15 +317,15 @@ export class Shell {
       this.#activeId = (all[place] ?? all.at(-1))?.id;
     }
     this.#draw();
-    await this.#sessionOf(system).clearData();
   }
 
-  #sessionOf(system: System) {
-    return session.fromPartition(`persist:system-${system.id}`);
+  /** The window may have been closed in the meantime. */
+  #takeAway(view: WebContentsView | undefined): void {
+    if (view !== undefined) this.#window?.contentView.removeChildView(view);
   }
 
   #createTab(system: System): Tab {
-    const systemSession = this.#sessionOf(system);
+    const systemSession = session.fromPartition(`persist:system-${system.id}`);
     permitSession(systemSession, system.origin);
     const tab: Tab = new Tab({
       system,
@@ -296,6 +344,13 @@ export class Shell {
         this.#layOut();
         this.#draw();
       },
+      onView: (view, before) => {
+        this.#takeAway(before);
+        view.setVisible(false);
+        this.#window?.contentView.addChildView(view);
+        this.#watchPage(view.webContents, system);
+        this.#layOut();
+      },
       openOutside,
       openWindow: () => ({
         action: 'allow',
@@ -304,8 +359,6 @@ export class Shell {
       }),
     });
     this.#tabs.set(system.id, tab);
-    watchPage(tab.view.webContents);
-    this.#window?.contentView.addChildView(tab.view);
     this.#layOut();
     void tab.open();
     void this.#findLogo(system);
@@ -313,12 +366,16 @@ export class Shell {
   }
 
   async #findLogo({ id, origin }: System): Promise<void> {
-    const logo = await fetchLogo(origin, nativeTheme.shouldUseDarkColors, fetchPublic);
-    if (logo === undefined || !this.#tabs.has(id)) return;
+    const isDark = nativeTheme.shouldUseDarkColors;
+    const logo = await fetchLogo(origin, isDark, fetchPublic);
+    const drawn = logo && (await this.#drawLogo(logo));
+    // The colors may have changed in the meantime, and then a newer one is on its way.
+    if (drawn === undefined || isDark !== nativeTheme.shouldUseDarkColors) return;
+    if (!this.#tabs.has(id)) return;
     this.#forgetLogo(id);
     const address = `logo/${randomUUID()}`;
     this.#logoAddresses.set(id, address);
-    this.#logos.set(new URL(address, appPageUrl).href, logo);
+    this.#logos.set(new URL(address, appPageUrl).href, drawn);
     this.#draw();
   }
 
@@ -327,26 +384,55 @@ export class Shell {
     this.#logoAddresses.delete(id);
   }
 
-  /** A second window of a system, for "Open in a new tab" in the portal. */
+  /**
+   * A second window of a system, for "Open in a new tab" in the portal. The page chose the rest of
+   * `options`: a window without a frame, above all others, or one that cannot be closed.
+   */
   #createSecondWindow(
-    options: Electron.BrowserWindowConstructorOptions,
+    { webContents }: Electron.BrowserWindowConstructorOptions & { webContents?: WebContents },
     system: System,
     tab: Tab,
   ): WebContents {
-    const window = new BrowserWindow({ ...options, width: 1100, height: 760, title: system.name });
-    const contents = window.webContents;
-    permitPage(contents, {
-      origin: system.origin,
-      mayOpen: (url) => tab.mayOpen(url, contents),
-      openOutside,
-      openWindow: () => ({
-        action: 'allow',
-        outlivesOpener: true,
-        createWindow: (next) => this.#createSecondWindow(next, system, tab),
-      }),
+    const options = { webContents, webPreferences: pagePreferences, title: this.#nameOf(system) };
+    const window = new BrowserWindow({ ...options, width: 1100, height: 760 });
+    window.on('page-title-updated', (event) => {
+      event.preventDefault(); // the page would take the name of the app, or of another system
+      window.setTitle(this.#nameOf(system));
     });
-    watchPage(contents);
-    return contents;
+    window.webContents.on('content-bounds-updated', (event) => {
+      event.preventDefault(); // nor does it choose its size and place
+    });
+    tab.adopt(window.webContents);
+    this.#watchPage(window.webContents, system);
+    return window.webContents;
+  }
+
+  /** What a browser does for every page: a menu to copy and paste, and a question before work is lost. */
+  #watchPage(contents: WebContents, system: System): void {
+    contents.on('context-menu', (_event, parameters) => {
+      showEditMenu(contents, parameters);
+    });
+    contents.on('will-prevent-unload', (event) => {
+      // A page can ask without end, and each question stops every tab. It stays for the moment.
+      if (Date.now() < (this.#quietUntil.get(system.id) ?? 0)) return;
+      this.select(system.id); // the question is about what is in sight
+      const answer = dialog.showMessageBoxSync({
+        type: 'question',
+        message: `Leave this page of ${this.#nameOf(system)}?`,
+        detail: 'What you did not save is lost.',
+        buttons: ['Leave', 'Stay'],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      if (answer === 0)
+        event.preventDefault(); // prevents the page from staying
+      else this.#quietUntil.set(system.id, Date.now() + quietAfterStay);
+    });
+  }
+
+  /** The person may have changed it since the tab was made. */
+  #nameOf(system: System): string {
+    return this.#systems.find(system.origin)?.name ?? system.name;
   }
 
   async #createWindow(): Promise<void> {
@@ -370,7 +456,9 @@ export class Shell {
     });
     this.#window = window;
     if (isMaximized) window.maximize();
-    for (const tab of this.#tabs.values()) window.contentView.addChildView(tab.view);
+    for (const { view } of this.#tabs.values()) {
+      if (view !== undefined) window.contentView.addChildView(view);
+    }
     window.on('resize', () => {
       this.#layOut();
     });
@@ -378,14 +466,19 @@ export class Shell {
       const saved = { bounds: window.getNormalBounds(), isMaximized: window.isMaximized() };
       void this.#placeFile.write(JSON.stringify(saved));
       // The pages belong to the tabs and stay, for the next window.
-      for (const tab of this.#tabs.values()) window.contentView.removeChildView(tab.view);
+      for (const { view } of this.#tabs.values()) {
+        if (view !== undefined) window.contentView.removeChildView(view);
+      }
     });
     window.on('closed', () => {
       this.#window = undefined;
     });
-    watchPage(window.webContents);
+    window.webContents.on('context-menu', (_event, parameters) => {
+      showEditMenu(window.webContents, parameters);
+    });
     this.#layOut();
-    await window.loadURL(appPageUrl);
+    // It fails when the app ends in the same moment.
+    await window.loadURL(appPageUrl).catch(() => undefined);
   }
 
   #overlay() {
@@ -399,7 +492,7 @@ export class Shell {
     const { width, height } = this.#window.contentView.getBounds();
     for (const tab of this.#tabs.values()) {
       const y = tab.isFullScreen ? 0 : stripHeight;
-      tab.view.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
+      tab.view?.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
     }
   }
 
@@ -414,7 +507,7 @@ export class Shell {
       offer: this.#offer,
     });
     for (const [id, tab] of this.#tabs) {
-      tab.view.setVisible(id === this.#activeId && state.screen.kind === 'open');
+      tab.view?.setVisible(id === this.#activeId && state.screen.kind === 'open');
     }
     this.#window?.webContents.send('shell:state', state);
   }
@@ -438,22 +531,4 @@ function isProblem({ check }: Offer): boolean {
 
 function openOutside(address: string): void {
   void openAddress(address, (checked) => shell.openExternal(checked));
-}
-
-/** What a browser does for every page: a menu to copy and paste, and a question before work is lost. */
-function watchPage(contents: WebContents): void {
-  contents.on('context-menu', (_event, parameters) => {
-    showEditMenu(contents, parameters);
-  });
-  contents.on('will-prevent-unload', (event) => {
-    const answer = dialog.showMessageBoxSync({
-      type: 'question',
-      message: 'Leave this page?',
-      detail: 'What you did not save is lost.',
-      buttons: ['Leave', 'Stay'],
-      defaultId: 1,
-      cancelId: 1,
-    });
-    if (answer === 0) event.preventDefault(); // prevents the page from staying
-  });
 }

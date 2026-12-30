@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import type { Logo } from '../../src/main/branding.ts';
 import { WholeFile } from '../../src/main/file.ts';
 import { setAppMenu } from '../../src/main/menus.ts';
 import { Shell } from '../../src/main/shell.ts';
@@ -27,12 +28,14 @@ beforeEach(async () => {
 
 const { app, BrowserWindow, choose, dialog, ipcMain, menus, net, WebContentsView } = electron;
 
+const drawLogo = vi.fn((logo: Logo): Promise<Logo | undefined> => Promise.resolve(logo));
+
 async function start(names: string[] = []) {
   const systems = await Systems.load(`${path}systems.json`, true);
   for (const name of names) await systems.add(`https://${name.toLowerCase()}.example.com`, name);
   const vault = await Vault.load(`${path}sign-ins.json`, undefined);
   const placeFile = new WholeFile(`${path}window.json`);
-  const shell = new Shell({ systems, vault, placeFile });
+  const shell = new Shell({ systems, vault, placeFile, drawLogo });
   await shell.show();
   const { webContents } = theWindow();
   ipcMain.emit('shell:ready', { sender: webContents, senderFrame: webContents.mainFrame });
@@ -162,6 +165,22 @@ describe('Shell', () => {
     });
     expect(shell.answer(at(first))).toBeUndefined();
     const last = logo();
+    // One that cannot be drawn, and one that is late, change nothing.
+    drawLogo.mockResolvedValueOnce(undefined);
+    electron.nativeTheme.emit('updated');
+    await vi.waitFor(() => {
+      expect(drawLogo).toHaveBeenCalledTimes(3);
+    });
+    drawLogo.mockImplementationOnce((logo) => {
+      electron.nativeTheme.shouldUseDarkColors = true;
+      return Promise.resolve(logo);
+    });
+    electron.nativeTheme.emit('updated');
+    await vi.waitFor(() => {
+      expect(drawLogo).toHaveBeenCalledTimes(4);
+    });
+    await new Promise(setImmediate);
+    expect(logo()).toBe(last);
     dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
     await act({ do: 'tab-menu', id });
     choose(menus.shown, 'Remove…');
@@ -184,6 +203,27 @@ describe('Shell', () => {
     expect([...acme.devices][0]?.credential).toBe(vault.get(id));
     expect(await readFile(`${path}systems.json`, 'utf8')).toContain('"Last"');
     expect(await readFile(`${path}window.json`, 'utf8')).toContain('"width":1000');
+  });
+
+  it('waits for a removal before the app ends', async () => {
+    const { shell, systems } = await start(['One']);
+    await addAcme(shell);
+    const id = systems.all[1]?.id ?? '';
+    const stored = electron.sessions.get(`persist:system-${id}`);
+    let clear: () => void = () => undefined;
+    stored?.clearData.mockReturnValueOnce(new Promise((resolve) => (clear = resolve)));
+    dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    await act({ do: 'tab-menu', id });
+    choose(menus.shown, 'Remove…');
+    await vi.waitFor(() => {
+      expect(stored?.clearData).toHaveBeenCalledOnce();
+    });
+    theWindow().close(); // it goes on without the window
+    const settling = shell.settle();
+    clear();
+    await settling;
+    expect(systems.all.map((system) => system.name)).toEqual(['One']);
+    expect(await readFile(`${path}systems.json`, 'utf8')).not.toContain('ACME');
   });
 
   it('follows the colors of the computer', async () => {

@@ -41,6 +41,16 @@ test('has every fuse in the state the threat model names', async () => {
   });
 });
 
+test('says that it opens the links, and has its own icon', async () => {
+  test.skip(process.platform !== 'darwin', 'elsewhere the installer or the app itself says it');
+  const contents = join(findPackagedApp(), '../..');
+  const list = await readFile(join(contents, 'Info.plist'), 'utf8');
+  expect(list).toMatch(/<key>CFBundleURLSchemes<\/key>\s*<array>\s*<string>plexara<\/string>/);
+  const icon = /<key>CFBundleIconFile<\/key>\s*<string>([\w.]+)<\/string>/.exec(list)?.[1] ?? '';
+  expect(icon).toBe('icon.icns'); // Electron's own is electron.icns
+  expect(existsSync(join(contents, 'Resources', icon))).toBe(true);
+});
+
 test('starts and shows its page', async () => {
   await withDataDirectory(async (dataDirectory) => {
     // Playwright's own way to start Electron needs --inspect, which the fuses turn off.

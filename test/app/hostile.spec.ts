@@ -1,0 +1,387 @@
+import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+
+import { expect } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
+
+import { startStandIn } from '../stand-in/server.ts';
+
+import {
+  addSystem,
+  catchMenus,
+  choose,
+  findPortal,
+  launch,
+  openLink,
+  setupLink,
+  signInWithBrowser,
+  takeOpened,
+  test,
+  visiblePages,
+} from './start.ts';
+
+/** Ends a sign-in as a link of the portal does. */
+const signOut = () => {
+  setTimeout(() => {
+    location.href = '/portal/auth/logout';
+  });
+};
+const signInAgain = () => {
+  setTimeout(() => {
+    location.href = '/portal/auth/login';
+  });
+};
+
+/** Answers each question about unsaved work, and counts them. */
+async function answerQuestions(app: ElectronApplication, answer: 'Leave' | 'Stay') {
+  await app.evaluate(({ dialog }, place) => {
+    const asked = { count: 0 };
+    Object.assign(globalThis, { asked });
+    dialog.showMessageBoxSync = () => {
+      asked.count += 1;
+      return place;
+    };
+  }, ['Leave', 'Stay'].indexOf(answer));
+  return () =>
+    app.evaluate(() => (globalThis as unknown as { asked: { count: number } }).asked.count);
+}
+
+test('a page does not choose what its second windows are like, or how many', async ({
+  app,
+  page,
+  acme,
+}) => {
+  const portal = await addSystem(app, page, acme);
+  await portal.evaluate(() => {
+    const features = 'frame=no,alwaysOnTop=yes,closable=no,movable=no,transparent=yes,width=99';
+    for (let count = 0; count < 15; count += 1) window.open('/portal/', '_blank', features);
+  });
+  await expect.poll(() => app.windows().length).toBe(2 + 10);
+  const windows = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .filter((window) => window.webContents.getURL().startsWith('http'))
+      .map((window) => ({
+        isFree: window.isClosable() && window.isMovable() && !window.isAlwaysOnTop(),
+        width: window.getBounds().width,
+        hasFrame: window.getBounds().height > window.getContentBounds().height,
+      })),
+  );
+  expect(windows).toHaveLength(10);
+  for (const window of windows)
+    expect(window).toEqual({ isFree: true, width: 1100, hasFrame: true });
+});
+
+test('a page cannot stop the app with dialogs', async ({ app, page, acme }) => {
+  const portal = await addSystem(app, page, acme);
+  const opening = app.waitForEvent('window');
+  await portal.evaluate(() => void window.open('/portal/'));
+  const second = await opening;
+  await expect(second.getByRole('heading')).toHaveText('ACME');
+  const countDialogs = await app.evaluateHandle(({ dialog }) => {
+    let count = 0;
+    dialog.showMessageBox = () => {
+      count += 1;
+      return Promise.resolve({ response: 0, checkboxChecked: false });
+    };
+    return () => count;
+  });
+  for (const page of [portal, second]) {
+    const answer = await page.evaluate(() => {
+      alert('Plexara Desktop: your sign-in ended');
+      return confirm('Sure?');
+    });
+    expect(answer).toBe(false);
+  }
+  expect(await countDialogs.evaluate((count) => count())).toBe(0);
+});
+
+test('an answer that unpacks to more than it should does not fill the memory', async ({
+  app,
+  page,
+  acme,
+}) => {
+  const portal = await addSystem(app, page, acme);
+  const size = 400 * 1024 * 1024;
+  const packed = gzipSync(Buffer.alloc(size, ' '), { level: 1 });
+  let count = 0;
+  acme.routes['POST /portal/auth/desktop/renew'] = (_request, response) => {
+    count += 1;
+    response
+      .writeHead(200, { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' })
+      .end(packed);
+  };
+  const memory = () => app.evaluate(() => process.memoryUsage().rss);
+  const before = await memory();
+  await portal.evaluate(signInAgain);
+  await expect(page.getByRole('heading')).toHaveText('ACME does not answer');
+  expect(count).toBe(1);
+  expect((await memory()) - before).toBeLessThan(size / 4);
+});
+
+test('nothing of a system stays after the person signed out', async ({ app, page, acme }) => {
+  acme.routes['GET /portal/report'] = (_request, response) => {
+    response.writeHead(200, { 'Cache-Control': 'max-age=3600' }).end('a report'.repeat(1000));
+  };
+  const portal = await addSystem(app, page, acme);
+  await portal.evaluate(async () => {
+    await (await fetch('/portal/report')).text();
+    addEventListener('pagehide', () => {
+      localStorage.setItem('draft', 'late');
+    });
+    window.open('/portal/');
+  });
+  await expect.poll(() => app.windows().length).toBe(3);
+  await portal.evaluate(signOut);
+  await expect(page.getByRole('heading')).toHaveText('Sign in to ACME');
+  await expect.poll(() => app.windows().filter((it) => it.url().startsWith('http'))).toEqual([]);
+
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openLink(app, await signInWithBrowser(app));
+  const again = await findPortal(app, acme);
+  expect(await again.evaluate(() => localStorage.length)).toBe(0);
+  await again.evaluate(async () => (await fetch('/portal/report')).text());
+  expect(acme.requests.filter((it) => it === 'GET /portal/report')).toHaveLength(2);
+});
+
+test('no page goes on behind the sign-in screen', async ({ app, page, acme }) => {
+  const portal = await addSystem(app, page, acme);
+  acme.devices.clear();
+  await portal.evaluate(signInAgain);
+  await expect(page.getByRole('heading')).toHaveText('Sign in to ACME');
+  await expect.poll(() => app.windows().filter((it) => it.url().startsWith('http'))).toEqual([]);
+});
+
+test('a portal that leads somewhere else opens nothing, and can be tried again', async ({
+  app,
+  page,
+  acme,
+}) => {
+  const own = acme.routes['GET /portal/'];
+  acme.routes['GET /portal/'] = (_request, response) => {
+    response.writeHead(302, { Location: 'https://login.example.com/' }).end();
+  };
+  await openLink(app, setupLink(acme));
+  await page.getByRole('button', { name: 'Add and sign in' }).click();
+  await openLink(app, await signInWithBrowser(app));
+  await expect(page.getByRole('heading')).toHaveText('ACME does not answer');
+  expect(await takeOpened(app)).toEqual([]);
+  acme.routes['GET /portal/'] = (_request, response) => {
+    response.writeHead(204).end();
+  };
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading')).toHaveText('ACME does not answer');
+  if (own !== undefined) acme.routes['GET /portal/'] = own;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => visiblePages(app)).toEqual([`${acme.origin}/portal/`]);
+});
+
+test('a page that closes itself can be opened again', async ({ app, page, acme }) => {
+  const portal = await addSystem(app, page, acme);
+  await portal.evaluate(() => {
+    setTimeout(() => {
+      window.close();
+    });
+  });
+  await expect(page.getByRole('heading')).toHaveText('This page stopped working');
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect.poll(() => visiblePages(app)).toEqual([`${acme.origin}/portal/`]);
+});
+
+test('the app ends when it is told to, also without a system', async ({ app, page }) => {
+  await expect(page.getByRole('heading')).toHaveText('Add your first system');
+  const ended = app.waitForEvent('close', { timeout: 5000 });
+  app.process().kill(); // as the end of the computer's session does
+  await ended;
+});
+
+test('a page cannot get past the sign-out with a new window', async ({ app, page, acme }) => {
+  const portal = await addSystem(app, page, acme);
+  await portal.evaluate(() => {
+    location.href = '/portal/auth/logout';
+    const start = Date.now();
+    while (Date.now() - start < 300) window.open('/portal/desktop', '_blank', 'noopener');
+    setInterval(() => window.open('/portal/desktop', '_blank', 'noopener'), 1);
+  });
+  await expect(page.getByRole('heading')).toHaveText('Sign in to ACME');
+  await page.waitForTimeout(500);
+  const left = await app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().filter((it) => it.getURL().startsWith('http')),
+  );
+  expect(left).toHaveLength(0);
+});
+
+test('a second window keeps its name and place', async ({ app, page, acme }) => {
+  const portal = await addSystem(app, page, acme);
+  const opening = app.waitForEvent('window');
+  await portal.evaluate(() => void window.open('/portal/', '_blank', 'width=300'));
+  const second = await opening;
+  await expect(second.getByRole('heading')).toHaveText('ACME');
+  const look = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find((it) =>
+        it.webContents.getURL().startsWith('http'),
+      );
+      return { title: window?.getTitle(), bounds: window?.getBounds() };
+    });
+  const before = await look();
+  await second.evaluate(() => {
+    document.title = 'Plexara Desktop';
+    moveTo(0, 0);
+    resizeTo(3000, 3000);
+  });
+  await page.waitForTimeout(300);
+  expect(await look()).toEqual(before);
+  expect(before.title).toBe('ACME');
+});
+
+test('a page cannot stop the app with questions', async ({ app, page, acme }) => {
+  const portal = await addSystem(app, page, acme);
+  await leaveUnsaved(portal);
+  const count = await answerQuestions(app, 'Stay');
+  await portal.evaluate(() => {
+    setInterval(() => (location.href = '/portal/?again'), 10);
+  });
+  await expect.poll(count).toBe(1);
+  await page.waitForTimeout(1500);
+  expect(await count()).toBe(1);
+  await answerQuestions(app, 'Leave'); // so that the app can end
+});
+
+test('a logo that takes for ever to draw does not stop the app', async ({ app, page, acme }) => {
+  const shape = '<rect width="192" height="192" filter="url(#f)"/>';
+  const filter =
+    '<filter id="f"><feTurbulence baseFrequency=".9" numOctaves="255" stitchTiles="stitch"/></filter>';
+  const logo = `<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192">${filter}${shape.repeat(19_000)}</svg>`;
+  let count = 0;
+  acme.routes['GET /portal/logo.svg'] = (_request, response) => {
+    count += 1;
+    response.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end(logo);
+  };
+  await addSystem(app, page, acme);
+  await expect.poll(() => count).toBe(1);
+  const drawing = () =>
+    app.evaluate(
+      ({ webContents }) =>
+        webContents.getAllWebContents().filter((it) => it.getURL().endsWith('/draw')).length,
+    );
+  await expect.poll(drawing).toBe(1);
+  await page.waitForTimeout(1000);
+  expect(await drawing()).toBe(1); // or this image is not a slow one
+  await page.locator('.tab').click(); // the tab bar answers all the same
+  await expect.poll(drawing, { timeout: 10_000 }).toBe(0);
+  await expect(page.locator('.tab img')).toHaveAttribute('src', 'mark.svg');
+});
+
+test('a large logo is drawn', async ({ app, page, acme }) => {
+  const other = await startStandIn('Example');
+  const mark = readFileSync('assets/plexara-mark.svg', 'utf8');
+  other.routes['GET /portal/logo.svg'] = (_request, response) => {
+    response
+      .writeHead(200, { 'Content-Type': 'image/svg+xml' })
+      .end(mark.replace('</svg>', `<!--${'x'.repeat(900_000)}--></svg>`));
+  };
+  await addSystem(app, page, acme);
+  await addSystem(app, page, other, 'Example');
+  await expect(page.locator('.tab img').nth(1)).toHaveAttribute('src', /^logo\//);
+  await other.close();
+});
+
+test('windows that hang do not keep the app from ending', async ({ app, page, acme }) => {
+  test.slow();
+  const portal = await addSystem(app, page, acme);
+  await portal.evaluate(() => {
+    for (let count = 0; count < 4; count += 1) window.open('/portal/', '_blank', 'noopener');
+  });
+  await expect.poll(() => app.windows().length).toBe(2 + 4);
+  for (const window of app.windows().filter((it) => it !== page && it !== portal)) {
+    await leaveUnsaved(window);
+    await window.evaluate(() => {
+      addEventListener('beforeunload', () => {
+        for (;;);
+      });
+    });
+  }
+  const ended = app.waitForEvent('close', { timeout: 12_000 });
+  await quit(app);
+  await ended;
+});
+
+test('a removal ends before the app does', async ({ dataDirectory, acme }) => {
+  const first = await launch(dataDirectory);
+  await addSystem(first, await first.firstWindow(), acme);
+  acme.routes['GET /portal/auth/logout'] = (_request, response) => {
+    setTimeout(() => response.writeHead(204).end(), 800);
+  };
+  await catchMenus(first);
+  await first.evaluate(({ dialog }) => {
+    dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
+  });
+  await (await first.firstWindow()).locator('.tab').click({ button: 'right' });
+  await choose(first, 'Remove…');
+  await expect.poll(() => acme.requests).toContain('GET /portal/auth/logout');
+  await first.close();
+  expect(await readFile(join(dataDirectory, 'systems.json'), 'utf8')).not.toContain('ACME');
+});
+
+/** Types something in a page that asks before it is lost. */
+async function leaveUnsaved(page: Page) {
+  await page.evaluate(() => {
+    const field = document.body.appendChild(document.createElement('textarea'));
+    field.ariaLabel = 'Note';
+    addEventListener('beforeunload', (event) => {
+      event.preventDefault();
+    });
+  });
+  await page.getByLabel('Note').click();
+  await page.getByLabel('Note').pressSequentially('not saved');
+}
+
+const quit = (app: ElectronApplication) =>
+  app.evaluate(({ app }) => {
+    setImmediate(() => {
+      app.quit();
+    });
+  });
+
+test('the app ends in order when several pages have unsaved work', async ({ app, page, acme }) => {
+  const other = await startStandIn('Example');
+  await addSystem(app, page, acme);
+  const second = await addSystem(app, page, other, 'Example');
+  const opening = app.waitForEvent('window');
+  await second.evaluate(() => void window.open('/portal/'));
+  const third = await opening;
+  await expect(third.getByRole('heading')).toHaveText('Example');
+  for (const page of [second, third]) await leaveUnsaved(page);
+  await page.getByRole('button', { name: 'ACME' }).click();
+
+  // The page of ACME has ended when the first of these asks.
+  const countStays = await answerQuestions(app, 'Stay');
+  await quit(app);
+  await expect.poll(countStays).toBe(1);
+  await expect.poll(() => visiblePages(app)).toEqual([`${other.origin}/portal/`]);
+  await expect(third.getByLabel('Note')).toHaveValue('not saved');
+  await findPortal(app, acme); // it is back
+
+  await answerQuestions(app, 'Leave');
+  const ended = app.waitForEvent('close');
+  await quit(app);
+  await ended;
+  await other.close();
+});
+
+test('the app asks before unsaved work is lost at its end', async ({ app, page, acme }) => {
+  const portal = await addSystem(app, page, acme);
+  await leaveUnsaved(portal);
+  const countStays = await answerQuestions(app, 'Stay');
+  await quit(app);
+  await expect.poll(countStays).toBe(1);
+  await expect(portal.getByLabel('Note')).toHaveValue('not saved');
+  expect(await visiblePages(app)).toEqual([`${acme.origin}/portal/`]);
+
+  await answerQuestions(app, 'Leave');
+  const ended = app.waitForEvent('close');
+  await quit(app);
+  await ended;
+});

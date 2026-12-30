@@ -1,4 +1,5 @@
-import { ask, brandingAddress, readBranding } from './branding.ts';
+import { readAnswer } from './answer.ts';
+import { ask, brandingAddress } from './branding.ts';
 import type { Fetch } from './branding.ts';
 import { isObject } from './json.ts';
 import type { JsonObject } from './json.ts';
@@ -11,7 +12,7 @@ export async function checkSystem(origin: string, fetch: Fetch): Promise<SystemC
     const answer = await ask(fetch, brandingAddress(origin));
     // A gateway answers these for a system that is down.
     if (answer.status >= 502 && answer.status <= 504) return 'unreachable';
-    return answer.ok ? judge(await readBranding(answer)) : 'not-plexara';
+    return answer.ok ? judge(await readAnswer(answer)) : 'not-plexara';
   } catch (error) {
     return isCertificateError(error) ? 'insecure' : 'unreachable';
   }

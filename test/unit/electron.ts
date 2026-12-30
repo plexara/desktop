@@ -11,13 +11,33 @@ export class FakeContents extends EventEmitter {
   zoomLevel = 0;
   readonly mainFrame = { url: 'plexara-desktop://app/index.html' };
   readonly loadURL = vi.fn((url: string) => {
+    if (this.#isDestroyed) throw new TypeError('Object has been destroyed');
     this.url = url;
     this.emit('did-navigate', {}, url, 200);
     return Promise.resolve();
   });
   readonly reload = vi.fn();
-  readonly focus = vi.fn();
-  readonly close = vi.fn();
+  readonly focus = vi.fn(() => {
+    if (this.#isDestroyed) throw new TypeError('Object has been destroyed');
+  });
+  readonly forcefullyCrashRenderer = vi.fn();
+  readonly executeJavaScript = vi.fn<(script: string) => Promise<unknown>>();
+  /** Whether the page has work that it asks about before it ends. */
+  isUnsaved = false;
+  #isDestroyed = false;
+  readonly isDestroyed = () => this.#isDestroyed;
+  readonly close = vi.fn((options?: { waitForBeforeUnload: boolean }) => {
+    if (this.isUnsaved && options?.waitForBeforeUnload === true) {
+      const event = {
+        defaultPrevented: false,
+        preventDefault: () => (event.defaultPrevented = true),
+      };
+      this.emit('will-prevent-unload', event);
+      if (!event.defaultPrevented) return;
+    }
+    this.#isDestroyed = true;
+    this.emit('destroyed');
+  });
   readonly send = vi.fn<(channel: string, message: unknown) => void>();
   readonly replaceMisspelling = vi.fn();
   readonly setWindowOpenHandler = vi.fn();
@@ -44,7 +64,9 @@ export class WebContentsView {
 
 export class BrowserWindow extends EventEmitter {
   static readonly all: BrowserWindow[] = [];
-  readonly webContents = new FakeContents();
+  static focused: BrowserWindow | null = null;
+  static readonly getFocusedWindow = () => BrowserWindow.focused;
+  readonly webContents: FakeContents;
   readonly children = new Set<WebContentsView>();
   readonly options: Record<string, unknown>;
   size = { x: 0, y: 0, width: 1000, height: 700 };
@@ -59,6 +81,7 @@ export class BrowserWindow extends EventEmitter {
   readonly restore = vi.fn();
   readonly maximize = vi.fn();
   readonly setTitleBarOverlay = vi.fn();
+  readonly setTitle = vi.fn();
   readonly isMinimized = () => this.minimized;
   readonly isMaximized = () => false;
   readonly getNormalBounds = () => this.size;
@@ -66,6 +89,7 @@ export class BrowserWindow extends EventEmitter {
   constructor(options: Record<string, unknown>) {
     super();
     this.options = options;
+    this.webContents = (options['webContents'] as FakeContents | undefined) ?? new FakeContents();
     BrowserWindow.all.push(this);
   }
   close() {
@@ -98,11 +122,15 @@ export function choose(items: Item[], label: string): void {
 
 export class FakeSession extends EventEmitter {
   readonly fetch = vi.fn((address: string, init: RequestInit) => fetch(address, init));
-  readonly clearStorageData = vi.fn(() => Promise.resolve());
   readonly clearData = vi.fn(() => Promise.resolve());
+  readonly clearCodeCaches = vi.fn(() => Promise.resolve());
   readonly setPermissionRequestHandler = vi.fn();
   readonly setPermissionCheckHandler = vi.fn();
   readonly setDevicePermissionHandler = vi.fn();
+  readonly setSpellCheckerEnabled = vi.fn();
+  readonly protocol = {
+    handle: vi.fn<(scheme: string, answer: (request: { url: string }) => Response) => void>(),
+  };
 }
 export const sessions = new Map<string, FakeSession>();
 export const session = {
@@ -143,6 +171,7 @@ export const shell = {
 export function resetElectron(): void {
   WebContentsView.all.length = 0;
   BrowserWindow.all.length = 0;
+  BrowserWindow.focused = null;
   menus.app = [];
   menus.shown = [];
   sessions.clear();

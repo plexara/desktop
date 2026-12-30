@@ -1,0 +1,67 @@
+import type { WebContents } from 'electron';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { endPage, leavePage } from '../../src/main/page-end.ts';
+import { FakeContents } from './electron.ts';
+
+vi.mock('electron', () => import('./electron.ts'));
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+function createPage() {
+  const page = new FakeContents();
+  return { page, contents: page as unknown as WebContents };
+}
+
+describe('endPage', () => {
+  it('ends a page after the event that is being answered, without a question', async () => {
+    const { page, contents } = createPage();
+    page.isUnsaved = true;
+    const ending = endPage(contents);
+    expect(page.close).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    await ending;
+    expect(page.close).toHaveBeenCalledExactlyOnceWith();
+    expect(page.forcefullyCrashRenderer).toHaveBeenCalledOnce();
+    await endPage(contents); // Electron throws when an ended page is told to end
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.close).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a page that ended by itself in that moment', async () => {
+    const { page, contents } = createPage();
+    const ending = endPage(contents);
+    page.close();
+    await ending;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(page.close).toHaveBeenCalledOnce();
+  });
+});
+
+describe('leavePage', () => {
+  it('lets a page ask, and says whether it ended', async () => {
+    const { page, contents } = createPage();
+    page.isUnsaved = true;
+    expect(await leavePage(contents)).toBe('stays');
+    page.isUnsaved = false;
+    expect(await leavePage(contents)).toBe('left');
+    expect(page.close).toHaveBeenLastCalledWith({ waitForBeforeUnload: true });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await leavePage(contents)).toBe('left');
+    expect(page.close).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not wait for a page that hangs', async () => {
+    const { page, contents } = createPage();
+    page.close.mockReturnValueOnce(undefined);
+    const answer = vi.fn();
+    void leavePage(contents).then(answer);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(answer).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(answer).toHaveBeenCalledExactlyOnceWith('hung');
+    expect(page.forcefullyCrashRenderer).toHaveBeenCalledOnce(); // or it goes on without a window
+    expect(page.isDestroyed()).toBe(true);
+  });
+});

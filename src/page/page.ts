@@ -17,9 +17,9 @@ shell.onState((state) => {
   const before = shown;
   shown = state;
   document.body.dataset['platform'] = state.platform;
-  drawTabs(state);
   // The same screen is left alone, so that what the person types in it stays.
   if (JSON.stringify(before?.screen) !== JSON.stringify(state.screen)) drawScreen(state.screen);
+  drawTabs(state); // after the screen, because the field for a new name takes the keyboard
 });
 new ResizeObserver(() => {
   if (shown !== undefined) hideTabsThatDoNotFit(shown.tabs);
@@ -133,7 +133,10 @@ function hideTabsThatDoNotFit(tabs: readonly TabView[]): void {
 
 function drawScreen(screen: Screen): void {
   main.replaceChildren(...describe(screen));
-  main.querySelector<HTMLElement>('[autofocus]')?.focus();
+  // A name that is being typed ends when its field loses the keyboard.
+  if (strip.querySelector('input') === null) {
+    main.querySelector<HTMLElement>('[autofocus]')?.focus();
+  }
 }
 
 function describe(screen: Screen): HTMLElement[] {

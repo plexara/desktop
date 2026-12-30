@@ -31,25 +31,33 @@ async function signIn(origin: string): Promise<string[]> {
 }
 
 async function startReal(address: string, place: number): Promise<StandIn> {
-  const { origin } = new URL(address);
+  const { origin, protocol } = new URL(address);
+  if (protocol !== 'https:') throw new Error(`${address} is not an https address`);
   const answer = await fetch(`${origin}/api/v1/admin/public/branding`);
   const { name } = (await answer.json()) as { name: string };
   return startStandIn(name, 8801 + place, { origin, signIn: () => signIn(origin) });
 }
 
-const addresses = process.argv.slice(2);
-const systems = await Promise.all(
-  addresses.length > 0
-    ? addresses.map(startReal)
-    : [startStandIn('ACME', 8801), startStandIn('Example', 8802)],
-);
-console.log('To add a system, open its setup page in your browser and press "Set up the app":');
-for (const [place, system] of systems.entries()) {
-  system.openLink = (link) => start(link);
-  console.log(`  ${system.origin}/portal/desktop  ${addresses[place] ?? ''}`);
+async function run(): Promise<void> {
+  const addresses = process.argv.slice(2);
+  const systems = await Promise.all(
+    addresses.length > 0
+      ? addresses.map(startReal)
+      : [startStandIn('ACME', 8801), startStandIn('Example', 8802)],
+  );
+  console.log('To add a system, open its setup page in your browser and press "Set up the app":');
+  for (const [place, system] of systems.entries()) {
+    system.openLink = (link) => start(link);
+    console.log(`  ${system.origin}/portal/desktop  ${addresses[place] ?? ''}`);
+  }
+  const app = start();
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => app.kill());
+  await once(app, 'exit');
 }
-const app = start();
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => app.kill());
-await once(app, 'exit');
-await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+
+try {
+  await run();
+} finally {
+  await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
 process.exit();

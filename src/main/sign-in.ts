@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
+import { readAnswer } from './answer.ts';
 import { isCertificateError } from './check-system.ts';
-import { isObject } from './json.ts';
 
 /** Where the renewal credential of one system is kept. */
 interface CredentialSlot {
@@ -23,7 +23,8 @@ export interface SignInOptions {
 /** Only `refused` says something about the sign-in. The others are about the way to the system. */
 export type Outcome = 'done' | 'refused' | 'unreachable' | 'insecure';
 
-const patience = 30_000;
+/** With the wait before the next try, less than the minute in which the last credential still works. */
+const patience = 15_000;
 const timeToSignIn = 15 * 60_000;
 
 /** The sign-in of this computer at one system. No page, log or error gets what it holds. */
@@ -78,7 +79,7 @@ export class SignIn {
       const credential = this.#options.credential.get();
       if (credential === undefined) return 'refused';
       const outcome = await this.#exchange('renew', { credential });
-      if (outcome === 'refused') await this.#options.credential.delete();
+      if (outcome === 'refused') await this.#forget();
       return outcome;
     }).finally(() => {
       this.#renewal = undefined;
@@ -98,7 +99,7 @@ export class SignIn {
           signal: AbortSignal.timeout(5000),
         })
         .catch(() => undefined);
-      await this.#options.credential.delete();
+      await this.#forget();
     });
   }
 
@@ -108,28 +109,34 @@ export class SignIn {
   }
 
   async #exchange(route: string, body: Record<string, string>): Promise<Outcome> {
-    let answer: Response;
-    let content: unknown;
+    let credential: unknown;
     try {
-      answer = await this.#options.fetch(`${this.#options.origin}/portal/auth/desktop/${route}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Plexara-Desktop': '1' },
-        body: JSON.stringify(body),
-        credentials: 'include',
-        redirect: 'error',
-        signal: AbortSignal.timeout(patience),
-      });
+      const answer = await this.#options.fetch(
+        `${this.#options.origin}/portal/auth/desktop/${route}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Plexara-Desktop': '1' },
+          body: JSON.stringify(body),
+          credentials: 'include',
+          redirect: 'error',
+          signal: AbortSignal.timeout(patience),
+        },
+      );
       if (answer.status === 401) return 'refused';
       if (!answer.ok) return 'unreachable';
-      content = await answer.json();
+      credential = (await readAnswer(answer))?.['credential'];
     } catch (error) {
       return isCertificateError(error) ? 'insecure' : 'unreachable';
     }
-    const credential = isObject(content) ? content['credential'] : undefined;
     if (typeof credential !== 'string' || credential === '') return 'unreachable';
     // On a full disk the sign-in lasts until the app ends.
     await this.#options.credential.set(credential).catch(() => undefined);
     return 'done';
+  }
+
+  /** On a full disk it is gone until the next start, where the system refuses it. */
+  async #forget(): Promise<void> {
+    await this.#options.credential.delete().catch(() => undefined);
   }
 
   #inTurn<T>(work: () => Promise<T>): Promise<T> {

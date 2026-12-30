@@ -36,6 +36,11 @@ export function permitPage(contents: WebContents, page: SystemPage): void {
  */
 export function confineEverything(app: App): void {
   app.on('session-created', confineSession);
+  // Otherwise the first one of the computer goes to whoever asks, and says who the person is.
+  app.on('select-client-certificate', (event, _contents, _url, _list, choose) => {
+    event.preventDefault();
+    choose();
+  });
   app.on('web-contents-created', (_event, contents) => {
     confinePage(contents);
   });
@@ -54,6 +59,8 @@ function confineSession(session: Session): void {
     isPermitted(permission, requester),
   );
   session.setDevicePermissionHandler(() => false);
+  // Elsewhere Chromium gets its dictionaries from a server that has nothing to do with the app.
+  session.setSpellCheckerEnabled(process.platform === 'darwin');
   // Without a path the app sets, Electron asks the person where to save.
   session.on('will-download', (event) => {
     if (!origins.has(session)) event.preventDefault();

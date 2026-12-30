@@ -38,11 +38,16 @@ This is written before the code it covers, and changes with it. The column **Sta
 | A page speaks for another system | A message belongs to the view it came from. It never names a system | 4 |
 | `notify` opens something else when clicked | It takes a path, which is resolved against the system's origin and refused if the origin changes | 4 |
 | `notify` imitates another system or the app | A notification always names the system it came from. Its text is only text, with a limit on length and number | 4 |
-| A page imitates the app's own screens | The tab bar is outside the page, and a page cannot draw over it, except while it fills the screen, which the operating system shows | Built |
+| A page imitates the app's own screens | The tab bar is outside the page, and a page cannot draw over it, except while it fills the screen. A second window is always an ordinary one with a frame and the name of its system: the page does not choose its title, size, place or kind | Built |
+| A page stops the app or fills the screen | `alert`, `confirm` and `prompt` do nothing, because one of them stops every tab. A system has ten second windows at most. When the person chose to stay on a page, it cannot ask again for three seconds. A page that hangs is ended by force, so it delays the end of the app by some seconds and does not prevent it | Built |
+| A page or a system learns who the person is from a certificate of the computer | None is given, to anybody. A system that needs one does not work in the app | Built |
 | Something else speaks to the main process as the tab bar | A message counts only from the top frame of the app's own page at its exact address, and is parsed. A page of a system has no preload and no way to send one | Built |
-| One system reads the storage of another | Each has its own session partition. Removing the system or signing out clears it | Built |
+| One system reads the storage of another | Each has its own session partition. Signing out, removing the system, and a sign-in that the system refuses end all its pages first, and no page can open another one meanwhile. The first two then delete everything stored for it, the cache included | Built |
+| A system answers with more than the app can hold | What the main process reads has a limit, counted after unpacking: 64 KB, and a megabyte for a logo | Built |
 | Script gets into the app's own page | It is served from a fixed list of files with `default-src 'none'`. Names from outside are set as text | Built |
-| The logo that a system names attacks the app | It is asked for without cookies or redirects, over HTTPS or from the system itself, up to a megabyte, and only as an image. The page shows it as an `<img>`, where an SVG runs and loads nothing, from an address that only the app can open | Built |
+| The logo that a system names attacks the app | It is asked for without cookies or redirects, over HTTPS or from the system itself, up to a megabyte, and only as an image. A page of its own, in a process and a storage of its own, turns it into a small bitmap within five seconds or is ended. So an image that takes for ever to draw, or attacks what draws it, does not reach the tab bar | Built |
+| A system has the app ask addresses inside the person's network for its logo | It can, over HTTPS, as every web page can. It does not learn the answer | Accepted |
+| Windows ends the app when the computer shuts down | Electron tells the app too late to wait for anything. Files are written whole or not at all, but a renewal that runs in that moment can cost the sign-in, and unsaved work is not asked about | Accepted |
 
 ## Links
 

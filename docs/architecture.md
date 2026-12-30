@@ -22,7 +22,9 @@ The app contains no copy of the portal. Each view loads it from its own system.
 | `src/main/sign-in.ts` | The sign-in of this computer at one system, with PKCE, and its renewal |
 | `src/main/shell-state.ts`, `src/main/actions.ts` | What the main process tells the app's own page, and what it takes from it |
 | `src/main/links.ts`, `src/main/external.ts` | Read the addresses that come in and go out |
-| `src/main/branding.ts` | Reads what a system says about itself, and its logo |
+| `src/main/answer.ts` | Reads what a server answers, up to a limit |
+| `src/main/branding.ts`, `src/main/draw-logo.ts` | Find the logo of a system, and make a bitmap of it away from the app's own page |
+| `src/main/page-end.ts` | Ends a page, with or without a question about unsaved work |
 | `src/main/check-system.ts` | Asks an address whether it is a Plexara that this app can use |
 | `src/main/systems.ts`, `src/main/vault.ts`, `src/main/place.ts` | What is kept: the systems, their encrypted credentials, the place of the window. `file.ts` writes them whole |
 | `src/main/menus.ts` | The menus |
@@ -44,11 +46,15 @@ The app contains no copy of the portal. Each view loads it from its own system.
 
 **Refuse first.** `confine.ts` listens for every session and page as it is created. A page added later therefore starts with nothing, and the code that adds it gives it what it needs.
 
-**Two schemes.** `plexara:` is registered with the operating system when the app is installed, and anybody can open such a link. A build that is not installed does not register it. `plexara-desktop:` exists only inside the app and serves its page. `file:` is not used, because it would give a page more rights than a web page has.
+**Two schemes.** `plexara:` is registered with the operating system, and anybody can open such a link. On macOS and Linux the package registers it, on Windows the app does when it starts. Only a packaged app does this, so `npm start` leaves the links of the computer alone. `plexara-desktop:` exists only inside the app and serves its page. `file:` is not used, because it would give a page more rights than a web page has.
 
 **The main process decides, the page draws.** The app's own page gets the whole state each time it changes and sends back what the person pressed. It decides nothing, so there is one place to look for what happens.
 
 **One view for each system, always there.** The page of a system lies over the app's own page, below the tab bar, and is hidden while a screen shows. It goes on running when another tab is active, so it can count and notify.
+
+**A page ends with its sign-in.** When the person signs out or the system refuses, the tab ends its page and its second windows, and makes an empty page. So nothing of the system goes on behind the sign-in screen, and nothing can store something after the rest was deleted.
+
+**The app asks before it ends.** Each page with unsaved work may ask, as when a browser closes a tab. If the person stays, the tabs whose page has ended open again.
 
 **The cookie is renewed ahead of time.** It lasts 15 minutes, and the app gets a new one every ten and when the computer wakes up. When the portal asks for its sign-in page all the same, the app stops that, renews, and opens the page again. Only a refusal shows the sign-in screen, and only the person opens the browser.
 
