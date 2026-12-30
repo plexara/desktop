@@ -91,9 +91,7 @@ export interface TabMenu {
 }
 
 export function showTabMenu(tab: TabMenu): void {
-  Menu.buildFromTemplate([
-    { label: 'Rename…', click: tab.rename },
-    { label: 'Reload', click: tab.reload },
+  const moves: MenuItemConstructorOptions[] = [
     {
       label: 'Move Left',
       enabled: !tab.isFirst,
@@ -108,6 +106,11 @@ export function showTabMenu(tab: TabMenu): void {
         tab.move(1);
       },
     },
+  ];
+  Menu.buildFromTemplate([
+    { label: 'Rename…', click: tab.rename },
+    { label: 'Reload', click: tab.reload },
+    ...(tab.isFirst && tab.isLast ? [] : moves),
     { type: 'separator' },
     { label: 'Sign Out', enabled: tab.isSignedIn, click: tab.signOut },
     { label: 'Remove…', click: tab.remove },

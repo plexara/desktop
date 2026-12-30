@@ -17,16 +17,23 @@ shell.onState((state) => {
   const before = shown;
   shown = state;
   document.body.dataset['platform'] = state.platform;
+  document.body.dataset['bar'] = state.bar;
   // The same screen is left alone, so that what the person types in it stays.
   if (JSON.stringify(before?.screen) !== JSON.stringify(state.screen)) drawScreen(state.screen);
   drawTabs(state); // after the screen, because the field for a new name takes the keyboard
 });
 new ResizeObserver(() => {
-  if (shown !== undefined) hideTabsThatDoNotFit(shown.tabs);
+  if (shown?.bar === 'tabs') hideTabsThatDoNotFit(shown.tabs);
 }).observe(strip);
 
-function drawTabs({ tabs, screen }: ShellState): void {
+function drawTabs({ bar, tabs, screen }: ShellState): void {
   if (strip.querySelector('input') !== null && tabs.some((tab) => tab.isRenaming)) return;
+  const [only] = tabs;
+  if (bar === 'title') {
+    strip.replaceChildren(...(only === undefined ? drawAppName() : [drawTitle(only)]));
+    selectField();
+    return;
+  }
   const entries = tabs.map((tab, place) => drawTab(tab, place));
   if (screen.kind === 'confirm' || (screen.kind === 'problem' && isAboutAdding(screen.problem))) {
     entries.push(
@@ -36,17 +43,36 @@ function drawTabs({ tabs, screen }: ShellState): void {
       ]),
     );
   }
-  if (entries.length === 0) {
-    entries.push(
-      drawLogo(mark),
-      element('span', { className: 'title', textContent: 'Plexara Desktop' }),
-    );
-  }
   strip.replaceChildren(...entries);
   hideTabsThatDoNotFit(tabs);
+  selectField();
+}
+
+/** The field for a new name takes the keyboard. */
+function selectField(): void {
   const field = strip.querySelector('input');
   field?.focus();
   field?.select();
+}
+
+function drawAppName(): HTMLElement[] {
+  return [drawLogo(mark), element('span', { className: 'name', textContent: 'Plexara Desktop' })];
+}
+
+/** The name of the only system. A click opens the menu that a tab has. */
+function drawTitle(tab: TabView): HTMLElement {
+  if (tab.isRenaming) return drawRenaming(tab, 'title');
+  const button = element('button', { type: 'button', className: 'title' }, [
+    drawLogo(tab.logo),
+    element('span', { className: 'name', textContent: tab.name }),
+  ]);
+  button.ariaHasPopup = 'menu';
+  for (const event of ['click', 'contextmenu']) {
+    button.addEventListener(event, () => {
+      shell.act({ do: 'tab-menu', id: tab.id });
+    });
+  }
+  return button;
 }
 
 function drawTab(tab: TabView, place: number): HTMLElement {
@@ -79,7 +105,7 @@ function drawTab(tab: TabView, place: number): HTMLElement {
   return button;
 }
 
-function drawRenaming(tab: TabView): HTMLElement {
+function drawRenaming(tab: TabView, className = 'tab active'): HTMLElement {
   const field = element('input', { value: tab.name, maxLength: 60, ariaLabel: 'Name of the tab' });
   let isDone = false;
   const finish = (name: string) => {
@@ -95,7 +121,7 @@ function drawRenaming(tab: TabView): HTMLElement {
   field.addEventListener('blur', () => {
     finish(field.value);
   });
-  return element('div', { className: 'tab active' }, [drawLogo(tab.logo), field]);
+  return element('div', { className }, [drawLogo(tab.logo), field]);
 }
 
 /** A name stands beside every logo, so it needs no text of its own. */

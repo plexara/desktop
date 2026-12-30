@@ -106,7 +106,7 @@ describe('Shell', () => {
       expect.stringMatching(/preload\.cjs$/),
     );
     expect(theWindow().loadURL).toHaveBeenCalledExactlyOnceWith('plexara-desktop://app/index.html');
-    expect(theWindow().options['trafficLightPosition']).toEqual({ x: 18, y: 17 });
+    expect(theWindow().options['trafficLightPosition']).toEqual({ x: 18, y: 9 });
     expect(theWindow().maximize).not.toHaveBeenCalled();
     expect(theWindow().webContents.send.mock.lastCall?.[0]).toBe('shell:state');
     expect(theWindow().focus).toHaveBeenCalledTimes(2);
@@ -142,7 +142,7 @@ describe('Shell', () => {
     await shell.show();
     expect(theWindow()).not.toBe(first);
     expect([...theWindow().children]).toEqual([view(0)]);
-    expect(view(0).bounds).toEqual({ x: 0, y: 48, width: 1000, height: 652 });
+    expect(view(0).bounds).toEqual({ x: 0, y: 32, width: 1000, height: 668 });
     expect(view(0).webContents.close).not.toHaveBeenCalled();
   });
 
@@ -231,13 +231,13 @@ describe('Shell', () => {
     await start();
     expect(theWindow().options).toMatchObject({
       backgroundColor: '#15181d',
-      titleBarOverlay: { color: '#0f1216', symbolColor: '#e4e8ed', height: 47 },
+      titleBarOverlay: { color: '#0f1216', symbolColor: '#e4e8ed', height: 31 },
     });
     electron.nativeTheme.shouldUseDarkColors = false;
     vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
     electron.nativeTheme.emit('updated');
     vi.unstubAllGlobals();
-    const light = { color: '#e4e8ed', symbolColor: '#1a1f26', height: 47 };
+    const light = { color: '#e4e8ed', symbolColor: '#1a1f26', height: 31 };
     expect(theWindow().setTitleBarOverlay).toHaveBeenCalledExactlyOnceWith(light);
     vi.stubGlobal('process', Object.create(process, { platform: { value: 'darwin' } }));
     electron.nativeTheme.emit('updated');
@@ -508,12 +508,51 @@ describe('Shell', () => {
   it('lays the page out below the tabs, or over them when it fills the screen', async () => {
     const { shell } = await start();
     await addAcme(shell);
-    expect(view(0).bounds).toEqual({ x: 0, y: 48, width: 1000, height: 652 });
+    expect(view(0).bounds).toEqual({ x: 0, y: 32, width: 1000, height: 668 });
     theWindow().size = { x: 0, y: 0, width: 500, height: 40 };
     theWindow().emit('resize');
-    expect(view(0).bounds).toEqual({ x: 0, y: 48, width: 500, height: 0 });
+    expect(view(0).bounds).toEqual({ x: 0, y: 32, width: 500, height: 8 });
     view(0).webContents.emit('enter-html-full-screen');
     expect(view(0).bounds).toEqual({ x: 0, y: 0, width: 500, height: 40 });
+  });
+
+  it.each(['darwin', 'win32'])('has tabs only with two systems, on %s', async (platform) => {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const { shell, systems } = await start(['One']);
+    const { setTitleBarOverlay, setWindowButtonPosition } = theWindow();
+    expect(state().bar).toBe('title');
+    expect(view(0).bounds).toMatchObject({ y: 32, height: 668 });
+    await act({ do: 'tab-menu', id: systems.all[0]?.id ?? '' });
+    expect(menus.shown.map((item) => item.label)).not.toContain('Move Left');
+    await shell.openLink(link('New', 'https://new.example.com'));
+    expect(state().bar).toBe('tabs');
+    expect(view(0).bounds).toMatchObject({ y: 48, height: 652 });
+    if (platform === 'darwin') {
+      expect(setWindowButtonPosition).toHaveBeenCalledExactlyOnceWith({ x: 18, y: 17 });
+      expect(setTitleBarOverlay).not.toHaveBeenCalled();
+    } else {
+      expect(setTitleBarOverlay).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ height: 47 }),
+      );
+      expect(setWindowButtonPosition).not.toHaveBeenCalled();
+    }
+    await act({ do: 'cancel' });
+    expect(state().bar).toBe('title');
+    expect(view(0).bounds).toMatchObject({ y: 32, height: 668 });
+  });
+
+  it('has the bar of its tabs from the start', async () => {
+    await start(['One', 'Two']);
+    theWindow().close();
+    await start();
+    expect(theWindow().options).toMatchObject({
+      trafficLightPosition: { x: 18, y: 17 },
+      titleBarOverlay: { height: 47 },
+    });
+    expect(view(0).bounds).toMatchObject({ y: 48 });
   });
 
   it('shows the page of the active system only, and gives it the keyboard', async () => {

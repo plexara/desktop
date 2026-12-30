@@ -1,6 +1,10 @@
 /** What the app's own page shows, and what it can ask for. Both sides import this file. */
 
-export const stripHeight = 48;
+/** With one system there is nothing to choose, so the bar has its name and no tabs. */
+export type Bar = 'title' | 'tabs';
+
+/** As in `style.css`. */
+export const barHeights = { title: 32, tabs: 48 } as const satisfies Record<Bar, number>;
 
 export interface TabView {
   id: string;
@@ -30,6 +34,7 @@ export type Screen =
 
 export interface ShellState {
   platform: string;
+  bar: Bar;
   tabs: TabView[];
   screen: Screen;
 }

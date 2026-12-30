@@ -1,6 +1,7 @@
 /* The colors are those of the portal, so that the app and the page in it look like one. */
 :root {
   color-scheme: light dark;
+  --bar: 32px;
   --strip: light-dark(#e4e8ed, #0f1216);
   --ground: light-dark(#f3f5f7, #15181d);
   --card: light-dark(#fff, #1b1f25);
@@ -26,7 +27,7 @@
 
 body {
   display: grid;
-  grid-template-rows: 48px minmax(0, 1fr);
+  grid-template-rows: var(--bar) minmax(0, 1fr);
   height: 100vh;
   margin: 0;
   background: var(--ground);
@@ -64,15 +65,43 @@ body::before {
   position: fixed;
   inset: 0 0 auto;
   z-index: -1;
-  height: 48px;
+  height: var(--bar);
   border-bottom: 1px solid var(--line);
   background: var(--strip);
 }
 
-.title {
+[data-bar='tabs'] {
+  --bar: 48px;
+}
+
+[data-bar='title'] #strip {
   color: var(--quiet);
   font-size: 13px;
   font-weight: 600;
+}
+
+[data-bar='title'] .logo:not(.large) {
+  width: 18px;
+  height: 18px;
+}
+
+.title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+
+.title:hover {
+  background: var(--line);
+  color: var(--text);
 }
 
 .tab,
@@ -122,7 +151,8 @@ body::before {
   white-space: nowrap;
 }
 
-.tab input {
+.tab input,
+.title input {
   width: 140px;
   border: 0;
   background: transparent;

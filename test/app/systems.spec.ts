@@ -34,7 +34,7 @@ test('adds a system from its setup link, signs in and shows the portal', async (
 
   await expect.poll(() => visiblePages(app)).toEqual([`${acme.origin}/portal/`]);
   await expect(page.getByRole('button', { name: 'Our data' })).toBeVisible();
-  const logo = page.locator('.tab img');
+  const logo = page.locator('.title img');
   await expect(logo).toHaveAttribute('src', /^logo\//); // its own, and not the one of the app
   await expect
     .poll(() => logo.evaluate((it: HTMLImageElement) => it.naturalWidth))

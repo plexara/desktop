@@ -40,7 +40,9 @@ export function describeShell(facts: ShellFacts): ShellState {
     isActive: facts.offer === undefined && system.id === facts.activeId,
     isRenaming: system.id === facts.renamingId,
   }));
-  return { platform: facts.platform, tabs, screen: describeScreen(facts, tabs) };
+  const count = tabs.length + (facts.offer === undefined ? 0 : 1);
+  const bar = count > 1 ? 'tabs' : 'title';
+  return { platform: facts.platform, bar, tabs, screen: describeScreen(facts, tabs) };
 }
 
 function describeScreen(facts: ShellFacts, tabs: readonly TabView[]): Screen {

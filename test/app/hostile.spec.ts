@@ -269,9 +269,9 @@ test('a logo that takes for ever to draw does not stop the app', async ({ app, p
   await expect.poll(drawing).toBe(1);
   await page.waitForTimeout(1000);
   expect(await drawing()).toBe(1); // or this image is not a slow one
-  await page.locator('.tab').click(); // the tab bar answers all the same
+  await page.locator('.title').click(); // the tab bar answers all the same
   await expect.poll(drawing, { timeout: 10_000 }).toBe(0);
-  await expect(page.locator('.tab img')).toHaveAttribute('src', 'mark.svg');
+  await expect(page.locator('.title img')).toHaveAttribute('src', 'mark.svg');
 });
 
 test('a large logo is drawn', async ({ app, page, acme }) => {
@@ -318,7 +318,7 @@ test('a removal ends before the app does', async ({ dataDirectory, acme }) => {
   await first.evaluate(({ dialog }) => {
     dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
   });
-  await (await first.firstWindow()).locator('.tab').click({ button: 'right' });
+  await (await first.firstWindow()).locator('.title').click({ button: 'right' });
   await choose(first, 'Remove…');
   await expect.poll(() => acme.requests).toContain('GET /portal/auth/logout');
   await first.close();

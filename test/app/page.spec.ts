@@ -64,6 +64,32 @@ test('moves a tab by dragging it', async ({ page }) => {
   await expect(names(page)).toHaveText([all[2] ?? '', all[0] ?? '', all[1] ?? '']);
 });
 
+test.describe('with one system', () => {
+  test.use({ count: 1 });
+
+  test('has a title in the place of tabs, until there is another', async ({ app, page, acme }) => {
+    const title = page.locator('.title');
+    await expect(title).toHaveText('System number 0');
+    await expect(page.locator('.tab')).toHaveCount(0);
+    await title.click();
+    expect(await choose(app, 'Rename…')).toEqual(['Rename…', 'Reload', '', 'Sign Out', 'Remove…']);
+    await page.getByLabel('Name of the tab').fill('Our data');
+    await page.getByLabel('Name of the tab').press('Enter');
+    await expect(title).toHaveText('Our data');
+
+    await addSystem(app, page, acme);
+    await expect(names(page)).toHaveText(['Our data', 'ACME']);
+    await expect(title).toHaveCount(0);
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
+    });
+    await page.locator('.tab').first().click({ button: 'right' });
+    await choose(app, 'Remove…');
+    await expect(title).toHaveText('ACME');
+    await expect(page.locator('.tab')).toHaveCount(0);
+  });
+});
+
 test.describe('with more tabs than fit', () => {
   test.use({ count: 14 });
 

@@ -81,6 +81,7 @@ export class BrowserWindow extends EventEmitter {
   readonly restore = vi.fn();
   readonly maximize = vi.fn();
   readonly setTitleBarOverlay = vi.fn();
+  readonly setWindowButtonPosition = vi.fn();
   readonly setTitle = vi.fn();
   readonly isMinimized = () => this.minimized;
   readonly isMaximized = () => false;

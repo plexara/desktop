@@ -27,6 +27,16 @@ describe('describeShell', () => {
     ]);
   });
 
+  it('has tabs only when there is something to choose', () => {
+    const offer = { origin: 'https://new.example.com', name: 'New' };
+    const none = { systems: [], activeId: undefined };
+    expect(describeWith(none).bar).toBe('title');
+    expect(describeWith({ ...none, offer }).bar).toBe('title');
+    expect(describeWith({ systems: [acme] }).bar).toBe('title');
+    expect(describeWith({ systems: [acme], offer }).bar).toBe('tabs');
+    expect(describeWith({}).bar).toBe('tabs');
+  });
+
   it('describes the active system', () => {
     const [tab] = describeWith({}).tabs;
     const host = 'data.example.com';

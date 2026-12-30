@@ -15,8 +15,8 @@ import {
 } from 'electron';
 import type { WebContents, WebContentsView } from 'electron';
 
-import { stripHeight } from '../shared/shell.ts';
-import type { Action } from '../shared/shell.ts';
+import { barHeights } from '../shared/shell.ts';
+import type { Action, Bar, ShellState } from '../shared/shell.ts';
 import { readAction } from './actions.ts';
 import { answerLogo, appPageUrl } from './app-page.ts';
 import { fetchLogo } from './branding.ts';
@@ -65,6 +65,7 @@ export class Shell {
   #activeId: string | undefined;
   #renamingId: string | undefined;
   #offer: Offer | undefined;
+  #bar: Bar = 'title';
 
   constructor({ systems, vault, placeFile, drawLogo }: ShellOptions) {
     this.#drawLogo = drawLogo;
@@ -443,6 +444,7 @@ export class Shell {
     // Two links at once must not make two windows.
     if (this.#window !== undefined) return;
     const { isMaximized, ...bounds } = place;
+    this.#bar = this.#describe().bar;
     const window = new BrowserWindow({
       ...bounds,
       minWidth: smallest.width,
@@ -450,7 +452,7 @@ export class Shell {
       title: app.name,
       titleBarStyle: 'hidden',
       titleBarOverlay: this.#overlay(),
-      trafficLightPosition: { x: 18, y: 17 },
+      trafficLightPosition: this.#buttonPosition(),
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#15181d' : '#f3f5f7',
       webPreferences: { ...webPreferences, preload },
     });
@@ -482,22 +484,37 @@ export class Shell {
   }
 
   #overlay() {
+    const height = barHeights[this.#bar] - 1;
     return nativeTheme.shouldUseDarkColors
-      ? { color: '#0f1216', symbolColor: '#e4e8ed', height: stripHeight - 1 }
-      : { color: '#e4e8ed', symbolColor: '#1a1f26', height: stripHeight - 1 };
+      ? { color: '#0f1216', symbolColor: '#e4e8ed', height }
+      : { color: '#e4e8ed', symbolColor: '#1a1f26', height };
+  }
+
+  /** In the middle of the bar. The buttons of macOS are 14 pixels high. */
+  #buttonPosition() {
+    return { x: 18, y: (barHeights[this.#bar] - 14) / 2 };
+  }
+
+  #changeBar(bar: Bar): void {
+    if (this.#bar === bar) return;
+    this.#bar = bar;
+    this.#layOut();
+    if (process.platform === 'darwin')
+      this.#window?.setWindowButtonPosition(this.#buttonPosition());
+    else this.#window?.setTitleBarOverlay(this.#overlay());
   }
 
   #layOut(): void {
     if (this.#window === undefined) return;
     const { width, height } = this.#window.contentView.getBounds();
     for (const tab of this.#tabs.values()) {
-      const y = tab.isFullScreen ? 0 : stripHeight;
+      const y = tab.isFullScreen ? 0 : barHeights[this.#bar];
       tab.view?.setBounds({ x: 0, y, width, height: Math.max(0, height - y) });
     }
   }
 
-  #draw(): void {
-    const state = describeShell({
+  #describe(): ShellState {
+    return describeShell({
       platform: process.platform,
       systems: this.#systems.all,
       phases: new Map([...this.#tabs].map(([id, tab]) => [id, tab.phase])),
@@ -506,6 +523,11 @@ export class Shell {
       renamingId: this.#renamingId,
       offer: this.#offer,
     });
+  }
+
+  #draw(): void {
+    const state = this.#describe();
+    this.#changeBar(state.bar);
     for (const [id, tab] of this.#tabs) {
       tab.view?.setVisible(id === this.#activeId && state.screen.kind === 'open');
     }
