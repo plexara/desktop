@@ -60,6 +60,7 @@ export class Tab {
   #isDiscarding = false;
   /** Whether the page ended because of that. */
   #isAway = false;
+  #signingOut: Promise<void> | undefined;
   #isFullScreen = false;
   #isClosed = false;
 
@@ -89,7 +90,7 @@ export class Tab {
 
   /** Opens the portal with a new cookie, or shows why it cannot. */
   async open(path = home): Promise<void> {
-    if (this.#isClosed) return;
+    if (this.#isClosed || this.#isAway) return;
     const turn = ++this.#turn;
     this.#isAwaited = false;
     if (!this.signIn.isSignedIn) {
@@ -108,7 +109,7 @@ export class Tab {
 
   async reload(): Promise<void> {
     if (this.#isAwaited || this.#phase.kind === 'problem') await this.open();
-    else if (this.#phase.kind === 'open') this.#contents.reload();
+    else if (this.#phase.kind === 'open' && !this.#isAway) this.#contents.reload();
   }
 
   /** Opens the browser for a sign-in. Only the person starts this. */
@@ -132,7 +133,18 @@ export class Tab {
     else this.#fail('sign-in-failed');
   }
 
-  async signOut(): Promise<void> {
+  signOut(): Promise<void> {
+    this.#signingOut = this.#endSignIn();
+    return this.#signingOut;
+  }
+
+  /** Waits for what the end of the app must not cut off. */
+  async settle(): Promise<void> {
+    await this.#signingOut;
+    await this.signIn.settle();
+  }
+
+  async #endSignIn(): Promise<void> {
     this.#turn += 1;
     clearTimeout(this.#timer);
     this.#show({ kind: 'loading' });
@@ -149,6 +161,8 @@ export class Tab {
     this.#windows.add(contents);
     contents.once('destroyed', () => this.#windows.delete(contents));
     this.#permit(contents);
+    // It was allowed before the pages began to end, and comes after.
+    if (this.#isEnding) void endPage(contents);
   }
 
   /** Ends the pages before the app does. A page with unsaved work asks, and the person may stay. */
@@ -167,6 +181,7 @@ export class Tab {
       }
     }
     this.#turn += 1; // what was about to load has no page any more
+    clearTimeout(this.#timer);
     return true;
   }
 
@@ -307,13 +322,15 @@ export class Tab {
         // While the app opens the portal, nobody asked for the browser.
         if (contents !== this.#contents || !this.#isAwaited) this.#options.openOutside(address);
       },
-      openWindow: () => (this.#mayOpenWindow() ? this.#options.openWindow() : { action: 'deny' }),
+      openWindow: () =>
+        !this.#isEnding && this.#windows.size < maxWindows
+          ? this.#options.openWindow()
+          : { action: 'deny' },
     });
   }
 
-  #mayOpenWindow(): boolean {
-    const isEnding = this.#isLeaving || this.#isDiscarding || this.#isClosed;
-    return !isEnding && this.#windows.size < maxWindows;
+  get #isEnding(): boolean {
+    return this.#isLeaving || this.#isDiscarding || this.#isClosed;
   }
 
   #watch(contents: WebContents): void {

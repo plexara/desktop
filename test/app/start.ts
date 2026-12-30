@@ -66,7 +66,7 @@ export const test = base.extend<Fixtures>({
     await app.close();
   },
   page: async ({ app }, use) => {
-    await use(await app.firstWindow());
+    await use(await findWindow(app));
   },
   // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured argument
   acme: async ({}, use) => {
@@ -114,6 +114,16 @@ export async function addSystem(
   await page.getByRole('button', { name: 'Add and sign in' }).click();
   await openLink(app, await signInWithBrowser(app));
   return findPortal(app, system);
+}
+
+/** The page of the app itself. The first one that comes can be one that draws a logo. */
+export async function findWindow(app: ElectronApplication): Promise<Page> {
+  let window: Page | undefined;
+  await expect
+    .poll(() => (window = app.windows().find((page) => page.url().endsWith('/index.html'))))
+    .toBeDefined();
+  if (window === undefined) throw new Error('the app has no window');
+  return window;
 }
 
 /** The page of a system, which the app shows below the tabs. */

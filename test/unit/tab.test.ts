@@ -26,6 +26,7 @@ function createTab(isSignedIn = true) {
     finish: vi.fn(() => Promise.resolve<Outcome>('done')),
     renew: vi.fn(() => Promise.resolve<Outcome>('done')),
     end: vi.fn(() => Promise.resolve()),
+    settle: vi.fn(() => Promise.resolve()),
   };
   const session = {
     clearData: vi.fn(() => Promise.resolve()),
@@ -354,6 +355,60 @@ describe('Tab', () => {
     await tab.reload();
     expect(tab.phase).toEqual({ kind: 'open' });
     expect((tab.contents as unknown as FakeContents).url).toBe(`${origin}/portal/`);
+  });
+
+  it('ends a window that was allowed before its pages end, and comes after', async () => {
+    const adopt = (tab: Tab) => {
+      const late = new FakeContents();
+      tab.adopt(late as unknown as Electron.WebContents);
+      return late;
+    };
+    const { tab, session } = createTab();
+    await tab.open();
+    const leaving = tab.signOut();
+    const during = adopt(tab);
+    await settle();
+    await leaving;
+    expect(during.isDestroyed()).toBe(true);
+    expect(session.clearData).toHaveBeenCalledOnce();
+    expect(adopt(tab).isDestroyed()).toBe(false);
+    await tab.leave();
+    const afterLeave = adopt(tab);
+    afterLeave.isUnsaved = true; // it is not asked, or the app would stay without its pages
+    await settle();
+    expect(afterLeave.isDestroyed()).toBe(true);
+    const closed = createTab().tab;
+    closed.close();
+    const afterClose = adopt(closed);
+    await settle();
+    expect(afterClose.isDestroyed()).toBe(true);
+  });
+
+  it('waits for a sign-out that the portal began', async () => {
+    const { tab, session, signIn } = createTab();
+    await tab.settle();
+    expect(signIn.settle).toHaveBeenCalledOnce();
+    let clear: () => void = () => undefined;
+    session.clearData.mockReturnValueOnce(new Promise((resolve) => (clear = resolve)));
+    tab.mayOpen(new URL(`${origin}/portal/auth/logout`), tab.contents);
+    const settled = vi.fn();
+    void tab.settle().then(settled);
+    await settle();
+    expect(settled).not.toHaveBeenCalled();
+    clear();
+    await settle();
+    expect(settled).toHaveBeenCalledOnce();
+  });
+
+  it('does nothing with a page that ended with the app', async () => {
+    const { tab, signIn, contents } = createTab();
+    await tab.open();
+    expect(await tab.leave()).toBe(true);
+    await tab.open();
+    await tab.reload();
+    await vi.advanceTimersByTimeAsync(60 * minute);
+    expect(signIn.renew).toHaveBeenCalledOnce();
+    expect(contents.reload).not.toHaveBeenCalled();
   });
 
   it('opens no window while its pages end', async () => {

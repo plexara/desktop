@@ -36,16 +36,20 @@ export function leavePage(contents: WebContents, wait = patience): Promise<Leavi
       clearTimeout(timer);
       resolve(leaving);
     };
-    const timer = setTimeout(() => {
-      end('hung');
-      killPage(contents);
-    }, wait);
+    const giveUpAfterWait = () =>
+      setTimeout(() => {
+        end('hung');
+        killPage(contents);
+      }, wait);
+    let timer = giveUpAfterWait();
     contents.once('destroyed', () => {
       end('left');
     });
     contents.once('will-prevent-unload', (event) => {
-      if (event.defaultPrevented) return;
-      end('stays'); // the person chose it
+      // The person decided, and may have taken longer than a page gets.
+      clearTimeout(timer);
+      if (event.defaultPrevented) timer = giveUpAfterWait();
+      else end('stays');
     });
     contents.close({ waitForBeforeUnload: true });
   });

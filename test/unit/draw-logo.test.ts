@@ -9,6 +9,15 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 
+/** The beginning of a PNG, which holds its size. */
+function png(width: number, height: number): Buffer {
+  const data = Buffer.alloc(24);
+  data.writeUInt32BE(width, 16);
+  data.writeUInt32BE(height, 20);
+  return data;
+}
+const answerWith = (data: Buffer) => `data:image/png;base64,${data.toString('base64')}`;
+
 const logo = { type: 'image/svg+xml', data: Buffer.from('<svg/>') };
 
 /** Begins to draw, in a page that gives `answer`. */
@@ -22,8 +31,8 @@ function start(answer: () => Promise<unknown>) {
 
 describe('drawLogo', () => {
   it('draws in a page of its own, which ends with it', async () => {
-    const { drawing, view, page } = start(() => Promise.resolve('data:image/png;base64,YWJj'));
-    expect(await drawing).toEqual({ type: 'image/png', data: Buffer.from('abc') });
+    const { drawing, view, page } = start(() => Promise.resolve(answerWith(png(192, 150))));
+    expect(await drawing).toEqual({ type: 'image/png', data: png(192, 150) });
     const [[partition, own] = []] = sessions;
     expect(partition).toMatch(/^logo-[\da-f-]{36}$/); // never one of a system, nor kept on the disk
     expect(view.options.webPreferences).toEqual({
@@ -35,6 +44,7 @@ describe('drawLogo', () => {
     });
     expect(page.loadURL).toHaveBeenCalledExactlyOnceWith('plexara-desktop://app/draw');
     expect(page.isDestroyed()).toBe(true);
+    expect(own?.protocol.unhandle).toHaveBeenCalledExactlyOnceWith('plexara-desktop');
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -56,13 +66,23 @@ describe('drawLogo', () => {
 
   it.each([
     ['nothing', undefined],
-    ['another type', 'data:image/svg+xml;base64,YWJj'],
-    ['something before it', 'x data:image/png;base64,YWJj'],
-    ['something after it', 'data:image/png;base64,YWJj"'],
+    ['another type', answerWith(png(9, 9)).replace('png', 'svg+xml')],
+    ['something before it', `x ${answerWith(png(9, 9))}`],
+    ['something after it', `${answerWith(png(9, 9))}"`],
     ['no image', 'data:image/png;base64,'],
+    ['less than a size', answerWith(png(9, 9).subarray(0, 23))],
+    ['a wide image', answerWith(png(193, 1))],
+    ['a high image', answerWith(png(1, 193))],
     ['too much', `data:image/png;base64,${'a'.repeat(2_000_001)}`],
   ])('takes no answer with %s', async (_case, answer) => {
     expect(await start(() => Promise.resolve(answer)).drawing).toBeUndefined();
+  });
+
+  it('stops without an error when the app ends meanwhile', async () => {
+    const { drawing, view, page } = start(() => Promise.reject(new Error('disposed')));
+    page.close();
+    Object.assign(view, { webContents: undefined }); // as Electron does
+    expect(await drawing).toBeUndefined();
   });
 
   it('gives up on an image that cannot be drawn, or never ends', async () => {

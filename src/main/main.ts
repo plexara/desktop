@@ -18,10 +18,18 @@ const pageDirectory = join(import.meta.dirname, 'page');
 /** Links that came before the window, as when a link starts the app. */
 const waiting: string[] = [];
 let shell: Shell | undefined;
+let isEnding = false;
 
 function receiveLink(link: string): void {
-  if (shell === undefined) waiting.push(link);
+  if (isEnding) startAgain(link);
+  else if (shell === undefined) waiting.push(link);
   else void shell.openLink(link);
+}
+
+/** For a person who starts the app while it still waits for a slow system before it ends. */
+function startAgain(...links: string[]): void {
+  const own = process.argv.slice(1).filter((it) => !it.startsWith('plexara:'));
+  app.relaunch({ args: [...own, ...links] });
 }
 
 /** Windows and Linux pass a link as an argument of the program. */
@@ -62,7 +70,10 @@ async function start(): Promise<void> {
   shell = started;
   for (const link of waiting.splice(0)) await started.openLink(link);
 
-  app.on('activate', () => void started.show());
+  app.on('activate', () => {
+    if (isEnding) startAgain();
+    else void started.show();
+  });
   powerMonitor.on('resume', () => {
     started.wake();
   });
@@ -89,6 +100,7 @@ function endInOrder(started: Shell): void {
   });
   app.on('will-quit', (event) => {
     event.preventDefault();
+    isEnding = true;
     // Longer than a renewal may take.
     const patience = new Promise((resolve) => setTimeout(resolve, 20_000));
     void Promise.race([started.settle(), patience]).finally(() => {
@@ -110,8 +122,9 @@ if (app.requestSingleInstanceLock()) {
   });
   app.on('second-instance', (_event, commandLine) => {
     const link = findLink(commandLine);
-    if (link === undefined) void shell?.show();
-    else receiveLink(link);
+    if (link !== undefined) receiveLink(link);
+    else if (isEnding) startAgain();
+    else void shell?.show();
   });
   const link = findLink(process.argv);
   if (link !== undefined) receiveLink(link);

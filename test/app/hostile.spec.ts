@@ -13,6 +13,7 @@ import {
   catchMenus,
   choose,
   findPortal,
+  findWindow,
   launch,
   openLink,
   setupLink,
@@ -196,21 +197,27 @@ test('the app ends when it is told to, also without a system', async ({ app, pag
   await ended;
 });
 
-test('a page cannot get past the sign-out with a new window', async ({ app, page, acme }) => {
-  const portal = await addSystem(app, page, acme);
-  await portal.evaluate(() => {
-    location.href = '/portal/auth/logout';
-    const start = Date.now();
-    while (Date.now() - start < 300) window.open('/portal/desktop', '_blank', 'noopener');
-    setInterval(() => window.open('/portal/desktop', '_blank', 'noopener'), 1);
+for (const feature of ['noopener', 'popup']) {
+  test(`a page cannot get past the sign-out with a new window, ${feature}`, async ({
+    app,
+    page,
+    acme,
+  }) => {
+    const portal = await addSystem(app, page, acme);
+    await portal.evaluate((feature) => {
+      location.href = '/portal/auth/logout';
+      const start = Date.now();
+      while (Date.now() - start < 300) window.open('/portal/desktop', '_blank', feature);
+      setInterval(() => window.open('/portal/desktop', '_blank', feature), 1);
+    }, feature);
+    await expect(page.getByRole('heading')).toHaveText('Sign in to ACME');
+    await page.waitForTimeout(500);
+    const left = await app.evaluate(({ webContents }) =>
+      webContents.getAllWebContents().filter((it) => it.getURL().startsWith('http')),
+    );
+    expect(left).toHaveLength(0);
   });
-  await expect(page.getByRole('heading')).toHaveText('Sign in to ACME');
-  await page.waitForTimeout(500);
-  const left = await app.evaluate(({ webContents }) =>
-    webContents.getAllWebContents().filter((it) => it.getURL().startsWith('http')),
-  );
-  expect(left).toHaveLength(0);
-});
+}
 
 test('a second window keeps its name and place', async ({ app, page, acme }) => {
   const portal = await addSystem(app, page, acme);
@@ -259,6 +266,7 @@ test('a logo that takes for ever to draw does not stop the app', async ({ app, p
     count += 1;
     response.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end(logo);
   };
+  await catchMenus(app);
   await addSystem(app, page, acme);
   await expect.poll(() => count).toBe(1);
   const drawing = () =>
@@ -310,7 +318,7 @@ test('windows that hang do not keep the app from ending', async ({ app, page, ac
 
 test('a removal ends before the app does', async ({ dataDirectory, acme }) => {
   const first = await launch(dataDirectory);
-  await addSystem(first, await first.firstWindow(), acme);
+  await addSystem(first, await findWindow(first), acme);
   acme.routes['GET /portal/auth/logout'] = (_request, response) => {
     setTimeout(() => response.writeHead(204).end(), 800);
   };
@@ -318,7 +326,7 @@ test('a removal ends before the app does', async ({ dataDirectory, acme }) => {
   await first.evaluate(({ dialog }) => {
     dialog.showMessageBox = () => Promise.resolve({ response: 0, checkboxChecked: false });
   });
-  await (await first.firstWindow()).locator('.title').click({ button: 'right' });
+  await (await findWindow(first)).locator('.title').click({ button: 'right' });
   await choose(first, 'Remove…');
   await expect.poll(() => acme.requests).toContain('GET /portal/auth/logout');
   await first.close();

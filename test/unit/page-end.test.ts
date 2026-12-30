@@ -52,6 +52,22 @@ describe('leavePage', () => {
     expect(page.close).toHaveBeenCalledTimes(2);
   });
 
+  it('gives a page its time again after a person who thought for long', async () => {
+    const { page, contents } = createPage();
+    page.close.mockReturnValueOnce(undefined);
+    const answer = vi.fn();
+    void leavePage(contents).then(answer);
+    await vi.advanceTimersByTimeAsync(4999);
+    page.emit('will-prevent-unload', { defaultPrevented: true }); // the person chose to leave
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(answer).not.toHaveBeenCalled();
+    page.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answer).toHaveBeenCalledExactlyOnceWith('left');
+    expect(page.forcefullyCrashRenderer).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('does not wait for a page that hangs', async () => {
     const { page, contents } = createPage();
     page.close.mockReturnValueOnce(undefined);

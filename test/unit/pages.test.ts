@@ -196,18 +196,18 @@ describe('the end of the app', () => {
     expect(contents.isDestroyed()).toBe(true);
   });
 
-  it('asks for a window that opened after the page of its tab ended', async () => {
+  it('asks nothing for a window that opens after the page of its tab ended', async () => {
     const { shell, contents, open } = await openPage();
     contents.emit('did-navigate', {}, 'https://data.example.com/portal/', 200);
     const answer = open(contents, 'https://data.example.com/portal/a');
     expect(await shell.leave()).toBe(true);
     const late = answer.createWindow?.({}) as unknown as Contents;
-    expect(open(late, 'https://data.example.com/portal/b')).toEqual({ action: 'deny' });
     late.isUnsaved = true;
-    late.close({ waitForBeforeUnload: true });
-    expect(dialog.showMessageBoxSync).toHaveBeenCalledOnce();
     expect(shell.activeContents).toBeUndefined();
-    expect(late.isDestroyed()).toBe(false);
+    await vi.waitFor(() => {
+      expect(late.isDestroyed()).toBe(true);
+    });
+    expect(dialog.showMessageBoxSync).not.toHaveBeenCalled();
   });
 });
 

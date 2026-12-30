@@ -130,6 +130,7 @@ export class FakeSession extends EventEmitter {
   readonly setDevicePermissionHandler = vi.fn();
   readonly setSpellCheckerEnabled = vi.fn();
   readonly protocol = {
+    unhandle: vi.fn(),
     handle: vi.fn<(scheme: string, answer: (request: { url: string }) => Response) => void>(),
   };
 }

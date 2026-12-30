@@ -2,28 +2,10 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 
-import { _electron, expect, test as base } from '@playwright/test';
-import type { ElectronApplication, Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 
-import { testArguments, withDataDirectory } from '../launch.ts';
-
-const test = base.extend<{ dataDirectory: string; app: ElectronApplication; page: Page }>({
-  // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured argument
-  dataDirectory: async ({}, use) => {
-    await withDataDirectory(use);
-  },
-  app: async ({ dataDirectory }, use) => {
-    const app = await _electron.launch({
-      args: ['.', ...testArguments(dataDirectory)],
-      chromiumSandbox: true,
-    });
-    await use(app);
-    await app.close();
-  },
-  page: async ({ app }, use) => {
-    await use(await app.firstWindow());
-  },
-});
+import { testArguments } from '../launch.ts';
+import { test } from './start.ts';
 
 test('opens one window with the page of the app', async ({ app, page, dataDirectory }) => {
   await expect(page).toHaveTitle('Plexara Desktop');

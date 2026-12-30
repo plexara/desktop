@@ -23,7 +23,7 @@ void app.whenReady().then(async () => {
   });
   /** Only of a person who is signed in. A page before that has cookies too. */
   const giveCookies = async () => {
-    if (!(await own.fetch(`${origin}/api/v1/portal/me`)).ok) return;
+    if (!(await own.fetch(`${origin}/api/v1/portal/me`, { credentials: 'include' })).ok) return;
     const cookies = await own.cookies.get({ url: `${origin}/portal/` });
     process.send?.(cookies.map(({ name, value }) => `${name}=${value}`));
     app.quit();

@@ -6,6 +6,7 @@ import { expect } from '@playwright/test';
 import {
   addSystem,
   findPortal,
+  findWindow,
   launch,
   openLink,
   setupLink,
@@ -67,7 +68,7 @@ test('keeps systems, their order and their sign-ins for the next start', async (
 }) => {
   const other = await startStandIn('Example');
   const first = await launch(dataDirectory);
-  const page = await first.firstWindow();
+  const page = await findWindow(first);
   await addSystem(first, page, acme);
   await addSystem(first, page, other, 'Example');
   await expect.poll(() => visiblePages(first)).toEqual([`${other.origin}/portal/`]);
@@ -83,7 +84,7 @@ test('keeps systems, their order and their sign-ins for the next start', async (
   expect(await readFile(join(dataDirectory, 'window.json'), 'utf8')).toContain('"width":900');
 
   const second = await launch(dataDirectory);
-  const names = (await second.firstWindow()).locator('.tab .name');
+  const names = (await findWindow(second)).locator('.tab .name');
   await expect(names).toHaveText(['ACME', 'Example']);
   if (process.platform !== 'linux') {
     await expect.poll(() => visiblePages(second)).toEqual([`${acme.origin}/portal/`]);
@@ -99,15 +100,25 @@ test('ends only when a renewal that is running has left its credential', async (
 }) => {
   test.skip(process.platform === 'linux', 'without a key store no credential is kept');
   const first = await launch(dataDirectory);
-  const portal = await addSystem(first, await first.firstWindow(), acme);
+  const portal = await addSystem(first, await findWindow(first), acme);
   const count = () => acme.requests.filter((request) => request.endsWith('/renew')).length;
   const before = count();
-  acme.renewalTime = 1000;
+  acme.renewalTime = 1500;
   await portal.evaluate(() => {
     location.href = '/portal/auth/login';
   });
   await expect.poll(count).toBe(before + 1);
+  // A person who starts the app in this moment gets it as soon as it has ended.
+  await first.evaluate(({ app }) => {
+    app.relaunch = () => process.stderr.write('STARTS AGAIN');
+    app.once('will-quit', () => {
+      setImmediate(() => app.emit('second-instance', {}, ['app'], '', null));
+    });
+  });
+  let output = '';
+  first.process().stderr?.on('data', (data: Buffer) => (output += data.toString()));
   await first.close();
+  expect(output).toContain('STARTS AGAIN');
   for (const device of acme.devices) delete device.previous; // its minute is over
   acme.renewalTime = 0;
 

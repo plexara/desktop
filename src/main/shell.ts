@@ -53,7 +53,7 @@ export class Shell {
   readonly #vault: Vault;
   readonly #placeFile: WholeFile;
   readonly #drawLogo: ShellOptions['drawLogo'];
-  /** Sign-outs and removals that have not ended. */
+  /** Removals that have not ended. */
   readonly #running = new Set<Promise<void>>();
   /** Until when a system may not ask again about unsaved work. */
   readonly #quietUntil = new Map<string, number>();
@@ -190,7 +190,7 @@ export class Shell {
    */
   async settle(): Promise<void> {
     await Promise.all([...this.#running]);
-    await Promise.all([...this.#tabs.values()].map((tab) => tab.signIn.settle()));
+    await Promise.all([...this.#tabs.values()].map((tab) => tab.settle()));
     await Promise.all([this.#vault.settle(), this.#systems.settle(), this.#placeFile.settle()]);
   }
 
@@ -279,9 +279,7 @@ export class Shell {
         void tab.reload();
       },
       move: (step) => void this.#act({ do: 'move', id, place: place + step }),
-      signOut: () => {
-        this.#run(tab.signOut());
-      },
+      signOut: () => void tab.signOut(),
       remove: () => void this.#askToRemove(system, tab),
     });
   }

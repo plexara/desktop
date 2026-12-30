@@ -6,6 +6,8 @@ import { answerLogo, appScheme } from './app-page.ts';
 import type { Logo } from './branding.ts';
 import { killPage } from './page-end.ts';
 
+/** Nothing else refers to these views, and a page ends with its view. */
+const inUse = new Set<WebContentsView>();
 const patience = 5000;
 const side = '192'; // three times the largest size on the screen
 const png = /^data:image\/png;base64,([A-Za-z\d+/=]{1,2000000})$/;
@@ -18,6 +20,13 @@ const emptyPage = () =>
       'Content-Type': 'text/html',
     },
   });
+
+/** An image that took over the page could answer with one that is too large to unpack. */
+function isSmall(data: Buffer): boolean {
+  if (data.length < 24) return false;
+  const largest = Math.max(data.readUInt32BE(16), data.readUInt32BE(20)); // width and height
+  return largest <= Number(side);
+}
 
 /** Runs in the page. Software draws it, because the other tabs share the graphics process. */
 const drawing = `(async () => {
@@ -46,7 +55,7 @@ export async function drawLogo(logo: Logo): Promise<Logo | undefined> {
   own.protocol.handle(appScheme.scheme, ({ url }) =>
     url === page ? emptyPage() : answerLogo(logo),
   );
-  const { webContents } = new WebContentsView({
+  const view = new WebContentsView({
     webPreferences: {
       session: own,
       sandbox: true,
@@ -55,14 +64,18 @@ export async function drawLogo(logo: Logo): Promise<Logo | undefined> {
       disableDialogs: true,
     },
   });
+  inUse.add(view);
+  const { webContents } = view; // the view has none any more when the app ends meanwhile
   const done = webContents.loadURL(page).then(() => webContents.executeJavaScript(drawing));
   let timer: NodeJS.Timeout | undefined;
   const tooLate = new Promise((resolve) => (timer = setTimeout(resolve, patience)));
   const drawn: unknown = await Promise.race([done, tooLate]).catch(() => undefined);
   clearTimeout(timer);
   killPage(webContents);
+  inUse.delete(view);
+  own.protocol.unhandle(appScheme.scheme); // or the session keeps the image until the app ends
   const bytes = typeof drawn === 'string' ? png.exec(drawn)?.[1] : undefined;
-  return bytes === undefined
-    ? undefined
-    : { type: 'image/png', data: Buffer.from(bytes, 'base64') };
+  if (bytes === undefined) return undefined;
+  const drawnData = Buffer.from(bytes, 'base64');
+  return isSmall(drawnData) ? { type: 'image/png', data: drawnData } : undefined;
 }
