@@ -9,6 +9,8 @@ declare global {
 const { shell } = window;
 const strip = find('strip');
 const main = find('screen');
+/** The mark of Plexara, for what has no logo of its own. */
+const mark = 'mark.svg';
 let shown: ShellState | undefined;
 
 shell.onState((state) => {
@@ -29,13 +31,16 @@ function drawTabs({ tabs, screen }: ShellState): void {
   if (screen.kind === 'confirm' || (screen.kind === 'problem' && isAboutAdding(screen.problem))) {
     entries.push(
       element('div', { className: 'tab active' }, [
-        element('span', { className: 'tile plus', textContent: '+', ariaHidden: 'true' }),
+        drawLogo(mark),
         element('span', { className: 'name', textContent: 'New system' }),
       ]),
     );
   }
   if (entries.length === 0) {
-    entries.push(element('span', { className: 'title', textContent: 'Plexara Desktop' }));
+    entries.push(
+      drawLogo(mark),
+      element('span', { className: 'title', textContent: 'Plexara Desktop' }),
+    );
   }
   strip.replaceChildren(...entries);
   hideTabsThatDoNotFit(tabs);
@@ -47,7 +52,7 @@ function drawTabs({ tabs, screen }: ShellState): void {
 function drawTab(tab: TabView, place: number): HTMLElement {
   if (tab.isRenaming) return drawRenaming(tab);
   const button = element('button', { type: 'button', className: 'tab', title: tab.name }, [
-    drawTile(tab),
+    drawLogo(tab.logo),
     element('span', { className: 'name', textContent: tab.name }),
   ]);
   button.dataset['id'] = tab.id;
@@ -90,13 +95,14 @@ function drawRenaming(tab: TabView): HTMLElement {
   field.addEventListener('blur', () => {
     finish(field.value);
   });
-  return element('div', { className: 'tab active' }, [drawTile(tab), field]);
+  return element('div', { className: 'tab active' }, [drawLogo(tab.logo), field]);
 }
 
-function drawTile(tab: TabView, className = 'tile'): HTMLElement {
-  const tile = element('span', { className, textContent: tab.letter, ariaHidden: 'true' });
-  tile.dataset['color'] = String(tab.color);
-  return tile;
+/** A name stands beside every logo, so it needs no text of its own. */
+function drawLogo(address: string, className = 'logo'): HTMLElement {
+  const image = element('img', { className, src: address, alt: '', draggable: false });
+  image.addEventListener('error', () => (image.src = mark), { once: true });
+  return image;
 }
 
 /** Puts the tabs that do not fit in a menu. The active one always stays in sight. */
@@ -134,6 +140,7 @@ function describe(screen: Screen): HTMLElement[] {
   switch (screen.kind) {
     case 'first-start':
       return [
+        drawLogo(mark, 'logo large'),
         element('h1', { textContent: 'Add your first system' }),
         paragraph(
           'lead',
@@ -154,7 +161,7 @@ function describe(screen: Screen): HTMLElement[] {
       return [drawConfirmation(screen.host, screen.name, screen.isChecking)];
     case 'signed-out':
       return [
-        drawTile(screen.tab, 'tile large'),
+        drawLogo(screen.tab.logo, 'logo large'),
         element('h1', { textContent: `Sign in to ${screen.tab.name}` }),
         paragraph('quiet host', screen.host),
         paragraph(
@@ -165,7 +172,7 @@ function describe(screen: Screen): HTMLElement[] {
       ];
     case 'waiting':
       return [
-        drawTile(screen.tab, 'tile large'),
+        drawLogo(screen.tab.logo, 'logo large'),
         element('h1', { textContent: 'Finish in your browser' }),
         paragraph(
           '',

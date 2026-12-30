@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 
@@ -17,7 +18,9 @@ import type { WebContents } from 'electron';
 import { stripHeight } from '../shared/shell.ts';
 import type { Action } from '../shared/shell.ts';
 import { readAction } from './actions.ts';
-import { appPageUrl } from './app-page.ts';
+import { answerLogo, appPageUrl } from './app-page.ts';
+import { fetchLogo } from './branding.ts';
+import type { Fetch, Logo } from './branding.ts';
 import { checkSystem } from './check-system.ts';
 import { permitPage, permitSession } from './confine.ts';
 import { openOutside as openAddress } from './external.ts';
@@ -47,6 +50,9 @@ export class Shell {
   readonly #vault: Vault;
   readonly #placeFile: WholeFile;
   readonly #tabs = new Map<string, Tab>();
+  /** By the address that the page uses. A new logo has a new address, so that the page draws it. */
+  readonly #logos = new Map<string, Logo>();
+  readonly #logoAddresses = new Map<string, string>();
   #window: BrowserWindow | undefined;
   #activeId: string | undefined;
   #renamingId: string | undefined;
@@ -65,6 +71,7 @@ export class Shell {
       if (action !== undefined) void this.#act(action);
     });
     nativeTheme.on('updated', () => {
+      for (const system of this.#systems.all) void this.#findLogo(system);
       // On macOS the window has its own buttons and nothing to color.
       if (process.platform !== 'darwin') this.#window?.setTitleBarOverlay(this.#overlay());
     });
@@ -133,8 +140,23 @@ export class Shell {
     await this.#activeTab?.reload();
   }
 
+  /** Answers the page's request for a logo that it was told of. */
+  answer(address: string): Response | undefined {
+    const logo = this.#logos.get(address);
+    return logo && answerLogo(logo);
+  }
+
   wake(): void {
     for (const tab of this.#tabs.values()) void tab.wake();
+  }
+
+  /**
+   * Waits for what must not be cut off by the end of the app. A renewal replaces the credential at
+   * the system, and the old one is worth nothing a minute later.
+   */
+  async settle(): Promise<void> {
+    await Promise.all([...this.#tabs.values()].map((tab) => tab.signIn.settle()));
+    await Promise.all([this.#vault.settle(), this.#systems.settle(), this.#placeFile.settle()]);
   }
 
   get #activeTab(): Tab | undefined {
@@ -190,9 +212,7 @@ export class Shell {
     const checking: Offer = { origin: offer.origin, name, check: 'checking' };
     this.#offer = checking;
     this.#draw();
-    const check = await checkSystem(offer.origin, (address, options) =>
-      net.fetch(address, options),
-    );
+    const check = await checkSystem(offer.origin, fetchPublic);
     // The person may have cancelled in the meantime.
     if (this.#offer !== checking) return;
     if (check !== 'ready') {
@@ -241,6 +261,7 @@ export class Shell {
     await tab.signOut();
     this.#window.contentView.removeChildView(tab.view);
     this.#tabs.delete(system.id);
+    this.#forgetLogo(system.id);
     tab.close();
     await this.#systems.remove(system.id);
     if (this.#activeId === system.id) {
@@ -287,7 +308,23 @@ export class Shell {
     this.#window?.contentView.addChildView(tab.view);
     this.#layOut();
     void tab.open();
+    void this.#findLogo(system);
     return tab;
+  }
+
+  async #findLogo({ id, origin }: System): Promise<void> {
+    const logo = await fetchLogo(origin, nativeTheme.shouldUseDarkColors, fetchPublic);
+    if (logo === undefined || !this.#tabs.has(id)) return;
+    this.#forgetLogo(id);
+    const address = `logo/${randomUUID()}`;
+    this.#logoAddresses.set(id, address);
+    this.#logos.set(new URL(address, appPageUrl).href, logo);
+    this.#draw();
+  }
+
+  #forgetLogo(id: string): void {
+    this.#logos.delete(new URL(this.#logoAddresses.get(id) ?? '', appPageUrl).href);
+    this.#logoAddresses.delete(id);
   }
 
   /** A second window of a system, for "Open in a new tab" in the portal. */
@@ -371,6 +408,7 @@ export class Shell {
       platform: process.platform,
       systems: this.#systems.all,
       phases: new Map([...this.#tabs].map(([id, tab]) => [id, tab.phase])),
+      logos: this.#logoAddresses,
       activeId: this.#activeId,
       renamingId: this.#renamingId,
       offer: this.#offer,
@@ -390,6 +428,8 @@ export class Shell {
     );
   }
 }
+
+const fetchPublic: Fetch = (address, options) => net.fetch(address, options);
 
 /** Whether an offer came to its end, so that the next link may take its place. */
 function isProblem({ check }: Offer): boolean {

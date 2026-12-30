@@ -30,6 +30,11 @@ export class WholeFile {
     return written;
   }
 
+  /** Waits for the writes that were asked for, also when one of them fails. */
+  async settle(): Promise<void> {
+    await this.#written;
+  }
+
   /** Puts a file that cannot be understood aside, so that the next write does not lose it. */
   async setAside(): Promise<void> {
     await rename(this.#path, `${this.#path}.unreadable`);

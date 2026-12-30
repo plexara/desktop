@@ -29,5 +29,6 @@ await Promise.all([
     outfile: 'dist/page/page.js',
     format: 'iife',
   }),
+  cp('assets/plexara-mark.svg', 'dist/page/mark.svg'),
   ...['index.html', 'style.css'].map((name) => cp(`src/page/${name}`, `dist/page/${name}`)),
 ]);

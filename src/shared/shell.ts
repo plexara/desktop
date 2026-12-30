@@ -5,9 +5,8 @@ export const stripHeight = 48;
 export interface TabView {
   id: string;
   name: string;
-  letter: string;
-  /** One of six colors, so that systems with the same letter look different. */
-  color: number;
+  /** The address of its logo in the app. */
+  logo: string;
   isActive: boolean;
   isRenaming: boolean;
 }

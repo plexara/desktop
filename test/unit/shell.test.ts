@@ -143,6 +143,49 @@ describe('Shell', () => {
     expect(view(0).webContents.close).not.toHaveBeenCalled();
   });
 
+  it('shows the logo that a system names, and another when the colors change', async () => {
+    const { shell, systems } = await start(['One']);
+    await addAcme(shell);
+    const id = systems.all[1]?.id ?? '';
+    const logo = () => state().tabs[1]?.logo ?? '';
+    const at = (address: string) => new URL(address, 'plexara-desktop://app/index.html').href;
+    await vi.waitFor(() => {
+      expect(logo()).toMatch(/^logo\/[\da-f-]{36}$/);
+    });
+    expect(state().tabs[0]?.logo).toBe('mark.svg');
+    const first = logo();
+    expect(shell.answer(at(first))?.headers.get('Content-Type')).toBe('image/svg+xml');
+    expect(shell.answer(at('mark.svg'))).toBeUndefined();
+    electron.nativeTheme.emit('updated');
+    await vi.waitFor(() => {
+      expect(logo()).not.toBe(first);
+    });
+    expect(shell.answer(at(first))).toBeUndefined();
+    const last = logo();
+    dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    await act({ do: 'tab-menu', id });
+    choose(menus.shown, 'Remove…');
+    await vi.waitFor(() => {
+      expect(names()).toEqual(['One']);
+    });
+    expect(shell.answer(at(last))).toBeUndefined();
+  });
+
+  it('waits for renewals and writes before the app ends', async () => {
+    const { shell, vault, systems } = await start();
+    await addAcme(shell);
+    const id = systems.all[0]?.id ?? '';
+    const before = vault.get(id);
+    shell.wake();
+    void systems.rename(id, 'Last');
+    theWindow().close();
+    await shell.settle();
+    expect(vault.get(id)).not.toBe(before);
+    expect([...acme.devices][0]?.credential).toBe(vault.get(id));
+    expect(await readFile(`${path}systems.json`, 'utf8')).toContain('"Last"');
+    expect(await readFile(`${path}window.json`, 'utf8')).toContain('"width":1000');
+  });
+
   it('follows the colors of the computer', async () => {
     electron.nativeTheme.shouldUseDarkColors = true;
     await start();

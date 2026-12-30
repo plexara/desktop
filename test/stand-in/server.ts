@@ -3,8 +3,10 @@
  * the app can see it, and is not an example of how to build the server's side.
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { request as requestSecurely } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { text } from 'node:stream/consumers';
 
@@ -13,12 +15,18 @@ interface Device {
   credential: string;
   previous?: string;
   cookies: Set<string>;
+  /** The cookies of the real portal, if there is one. */
+  real: string[];
 }
 
 export interface StandIn {
   readonly origin: string;
   /** What `/api/v1/admin/public/branding` answers. A test changes it to be old, or something else. */
   branding: unknown;
+  /** How long a renewal takes, in milliseconds. */
+  renewalTime: number;
+  /** Takes the links for the app, where `plexara://` is not registered. */
+  openLink?: (link: string) => void;
   /** The devices that are signed in. Emptying it is what an administrator's Remove does. */
   readonly devices: Set<Device>;
   /** The method and path of each request. Queries are left out, because they hold secrets. */
@@ -28,21 +36,37 @@ export interface StandIn {
   close(): Promise<void>;
 }
 
+/** What the stand-in answers itself when there is a real portal behind it. */
+const ownRoutes = /^\/portal\/(desktop|auth\/desktop|auth\/logout)(\/|$)/;
+
 type Handler = (request: IncomingMessage, response: ServerResponse, url: URL) => unknown;
 
 const secret = () => randomBytes(32).toString('base64url');
 const hash = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
 
-export async function startStandIn(name = 'ACME', port = 0): Promise<StandIn> {
+/** A real portal that has no support for the app yet. The stand-in adds that and passes the rest on. */
+export interface RealPortal {
+  origin: string;
+  /** Has the person sign in there, and gives the cookies. */
+  signIn: () => Promise<string[]>;
+}
+
+export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): Promise<StandIn> {
   const starts = new Map<string, { state: string; challenge: string; device: string }>();
-  const codes = new Map<string, { challenge: string; device: string }>();
+  const codes = new Map<string, { challenge: string; device: string; real: string[] }>();
   const devices = new Set<Device>();
   const requests: string[] = [];
+
+  const setupLink = () =>
+    `plexara://connect?v=1&url=${encodeURIComponent(standIn.origin)}&name=${encodeURIComponent(name)}`;
 
   const issue = (response: ServerResponse, device: Device) => {
     const cookie = secret();
     device.cookies.add(cookie);
-    response.setHeader('Set-Cookie', `session=${cookie}; Path=/; HttpOnly; SameSite=Lax`);
+    response.setHeader(
+      'Set-Cookie',
+      [`session=${cookie}`, ...device.real].map((it) => `${it}; Path=/; HttpOnly; SameSite=Lax`),
+    );
     sendJson(response, 200, { credential: device.credential });
   };
   const findDevice = (request: IncomingMessage) => {
@@ -59,8 +83,12 @@ export async function startStandIn(name = 'ACME', port = 0): Promise<StandIn> {
       sendJson(response, device ? 200 : 401, device ? { name: 'Ana', device: device.name } : {});
     },
     'GET /portal/desktop': (_request, response) => {
-      const link = `plexara://connect?v=1&url=${encodeURIComponent(standIn.origin)}&name=${encodeURIComponent(name)}`;
+      const link = standIn.openLink === undefined ? setupLink() : '/portal/desktop/open';
       sendPage(response, 'Plexara Desktop', `<a href="${escape(link)}">Set up the app</a>`);
+    },
+    'GET /portal/desktop/open': (_request, response) => {
+      standIn.openLink?.(setupLink());
+      sendPage(response, 'Plexara Desktop', '<p>Go to the app.</p>');
     },
     'GET /portal/': (request, response) => {
       if (findDevice(request)) {
@@ -69,8 +97,16 @@ export async function startStandIn(name = 'ACME', port = 0): Promise<StandIn> {
         response.writeHead(302, { Location: '/portal/auth/login' }).end();
       }
     },
+    'GET /portal/logo.svg': (_request, response) => {
+      response
+        .writeHead(200, { 'Content-Type': 'image/svg+xml' })
+        .end(readFileSync('assets/plexara-mark.svg'));
+    },
     'GET /portal/auth/login': (_request, response) => {
       sendPage(response, 'Sign in', '<h1>The sign-in page of the browser</h1>');
+    },
+    'GET /portal/auth/logout': (_request, response) => {
+      response.writeHead(204).end();
     },
     'GET /portal/auth/desktop': (_request, response, url) => {
       const start = secret();
@@ -98,9 +134,15 @@ export async function startStandIn(name = 'ACME', port = 0): Promise<StandIn> {
         return;
       }
       const code = secret();
-      codes.set(code, start);
+      codes.set(code, { ...start, real: (await real?.signIn()) ?? [] });
       const query = new URLSearchParams({ v: '1', url: standIn.origin, state: start.state, code });
-      response.writeHead(303, { Location: `plexara://auth?${query.toString()}` }).end();
+      const link = `plexara://auth?${query.toString()}`;
+      if (standIn.openLink === undefined) {
+        response.writeHead(303, { Location: link }).end();
+        return;
+      }
+      standIn.openLink(link);
+      sendPage(response, 'Signed in', '<p>Signed in. Go back to the app.</p>');
     },
     'POST /portal/auth/desktop/session': async (request, response) => {
       const { code = '', verifier = '' } = await readJson(request);
@@ -110,7 +152,12 @@ export async function startStandIn(name = 'ACME', port = 0): Promise<StandIn> {
         sendJson(response, 401, {});
         return;
       }
-      const device = { name: found.device, credential: secret(), cookies: new Set<string>() };
+      const device = {
+        name: found.device,
+        credential: secret(),
+        cookies: new Set<string>(),
+        real: found.real,
+      };
       devices.add(device);
       issue(response, device);
     },
@@ -125,7 +172,9 @@ export async function startStandIn(name = 'ACME', port = 0): Promise<StandIn> {
       }
       device.previous = device.credential;
       device.credential = secret();
-      issue(response, device);
+      setTimeout(() => {
+        issue(response, device);
+      }, standIn.renewalTime);
     },
   };
 
@@ -133,7 +182,9 @@ export async function startStandIn(name = 'ACME', port = 0): Promise<StandIn> {
     const url = new URL(request.url ?? '/', 'http://stand-in');
     const route = `${request.method ?? ''} ${url.pathname}`;
     requests.push(route);
-    const handler = routes[route];
+    const isOwn =
+      real === undefined || ownRoutes.test(url.pathname) || route.endsWith('/public/branding');
+    const handler = isOwn ? routes[route] : passTo(real.origin, () => standIn.origin);
     if (handler === undefined) {
       sendJson(response, 404, {});
       return;
@@ -142,6 +193,8 @@ export async function startStandIn(name = 'ACME', port = 0): Promise<StandIn> {
       if (!response.headersSent) sendJson(response, 400, {});
     });
   });
+  const branding: unknown =
+    real && (await (await fetch(`${real.origin}/api/v1/admin/public/branding`)).json());
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
 
   const standIn: StandIn = {
@@ -151,8 +204,11 @@ export async function startStandIn(name = 'ACME', port = 0): Promise<StandIn> {
       version: '0.0.0',
       portal_title: `${name} Data Platform`,
       brand_name: name,
+      portal_logo: '/portal/logo.svg',
+      ...(branding as object | undefined),
       desktop: { version: 1, enabled: true, name },
     },
+    renewalTime: 0,
     devices,
     requests,
     expireCookies: () => {
@@ -164,6 +220,40 @@ export async function startStandIn(name = 'ACME', port = 0): Promise<StandIn> {
     },
   };
   return standIn;
+}
+
+/** Passes a request on as if it came from a page of the real portal, and its answer back. */
+function passTo(origin: string, own: () => string): Handler {
+  return (request, response) => {
+    const headers = { ...request.headers, host: new URL(origin).host };
+    for (const name of ['origin', 'referer'] as const) {
+      const value = headers[name];
+      if (value !== undefined) headers[name] = value.replace(own(), origin);
+    }
+    const passed = requestSecurely(origin + (request.url ?? '/'), {
+      method: request.method,
+      headers,
+    });
+    passed.once('response', (answer) => {
+      const { location, 'set-cookie': cookies, ...rest } = answer.headers;
+      delete rest['strict-transport-security'];
+      response.writeHead(answer.statusCode ?? 502, {
+        ...rest,
+        ...(location && { location: location.replace(origin, own()) }),
+        // The app reaches the stand-in without TLS, on this computer only.
+        ...(cookies && {
+          'set-cookie': cookies.map((it) => it.replace(/; *(secure|domain=[^;]*)/gi, '')),
+        }),
+      });
+      answer.pipe(response);
+    });
+    passed.once('error', () => {
+      if (response.headersSent) response.destroy();
+      else response.writeHead(502).end();
+    });
+    response.once('close', () => passed.destroy());
+    request.pipe(passed);
+  };
 }
 
 /** Reads a body that a form on another page cannot send. */

@@ -129,50 +129,18 @@ body::before {
   outline: 0;
 }
 
-.tile {
-  display: grid;
+.logo {
   flex: none;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  background: #a9c8f5;
-  color: #15202b;
-  font-size: 11px;
-  font-weight: 700;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
 }
 
-.tile[data-color='1'] {
-  background: #a7dcc3;
-}
-
-.tile[data-color='2'] {
-  background: #cfb9f3;
-}
-
-.tile[data-color='3'] {
-  background: #f0b7c6;
-}
-
-.tile[data-color='4'] {
-  background: #a7d9dc;
-}
-
-.tile[data-color='5'] {
-  background: #efc9a1;
-}
-
-.tile.plus {
-  background: var(--line);
-  color: var(--text);
-}
-
-.tile.large {
-  width: 56px;
-  height: 56px;
-  margin-bottom: 22px;
-  border-radius: 11px;
-  font-size: 26px;
+.logo.large {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 20px;
+  object-position: left;
 }
 
 #screen {

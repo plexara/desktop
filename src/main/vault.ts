@@ -53,6 +53,11 @@ export class Vault {
     if (this.#credentials.delete(id)) await this.#save();
   }
 
+  /** Waits for the writes that were asked for, also when one of them fails. */
+  async settle(): Promise<void> {
+    await this.#saved;
+  }
+
   /** One after the other, so that the last state is the one that stays. */
   #save(): Promise<void> {
     const saved = this.#saved.then(() => this.#write());

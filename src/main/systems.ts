@@ -69,6 +69,11 @@ export class Systems {
     await this.#save(this.#list.filter((system) => system.id !== id));
   }
 
+  /** Waits for the writes that were asked for. */
+  settle(): Promise<void> {
+    return this.#file.settle();
+  }
+
   async #save(list: readonly System[]): Promise<void> {
     this.#list = list;
     await this.#file.write(`${JSON.stringify({ version: 1, systems: list }, null, 2)}\n`);

@@ -102,6 +102,11 @@ export class SignIn {
     });
   }
 
+  /** Waits for a request that would leave a new credential. */
+  async settle(): Promise<void> {
+    await this.#queue;
+  }
+
   async #exchange(route: string, body: Record<string, string>): Promise<Outcome> {
     let answer: Response;
     let content: unknown;

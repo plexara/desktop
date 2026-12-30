@@ -22,6 +22,7 @@ The app contains no copy of the portal. Each view loads it from its own system.
 | `src/main/sign-in.ts` | The sign-in of this computer at one system, with PKCE, and its renewal |
 | `src/main/shell-state.ts`, `src/main/actions.ts` | What the main process tells the app's own page, and what it takes from it |
 | `src/main/links.ts`, `src/main/external.ts` | Read the addresses that come in and go out |
+| `src/main/branding.ts` | Reads what a system says about itself, and its logo |
 | `src/main/check-system.ts` | Asks an address whether it is a Plexara that this app can use |
 | `src/main/systems.ts`, `src/main/vault.ts`, `src/main/place.ts` | What is kept: the systems, their encrypted credentials, the place of the window. `file.ts` writes them whole |
 | `src/main/menus.ts` | The menus |
@@ -31,6 +32,8 @@ The app contains no copy of the portal. Each view loads it from its own system.
 | `src/shared/` | The types of the messages between the two |
 | `scripts/build.ts` | Bundles the main process, the preload and the page's script with esbuild, into `dist/` |
 | `Makefile`, `scripts/step.sh`, `scripts/verified.sh` | The gate, `make verify`, how one step of it runs, and the record of the files it passed on |
+| `assets/` | The mark of Plexara as plexara.io publishes it, and the app icons made of it |
+| `scripts/try.ts`, `scripts/try-sign-in.ts` | `npm run try`: the app with stand-ins, or with a stand-in before a real portal |
 | `electron-builder.yml` | Packages and fuses |
 | `test/unit/` | Vitest, without Electron |
 | `test/stand-in/` | A server that stands in for a Plexara, with the contract of the platform |

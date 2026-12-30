@@ -40,21 +40,33 @@ async function findCipher(): Promise<Cipher | undefined> {
 }
 
 async function start(): Promise<void> {
-  protocol.handle(appScheme.scheme, (request) =>
-    answerAppPage(request, (name) => readFile(join(pageDirectory, name), 'utf8')),
-  );
   const inData = (name: string) => join(app.getPath('userData'), name);
   const started = new Shell({
     systems: await Systems.load(inData('systems.json'), !app.isPackaged),
     vault: await Vault.load(inData('sign-ins.json'), await findCipher()),
     placeFile: new WholeFile(inData('window.json')),
   });
+  protocol.handle(
+    appScheme.scheme,
+    (request) =>
+      started.answer(request.url) ??
+      answerAppPage(request, (name) => readFile(join(pageDirectory, name), 'utf8')),
+  );
+  // An installed app has its icon from the package.
+  if (!app.isPackaged) app.dock?.setIcon(join(import.meta.dirname, '../assets/icon-mac.png'));
   setAppMenu(started);
   await started.show();
   shell = started;
   for (const link of waiting.splice(0)) await started.openLink(link);
 
   app.on('activate', () => void started.show());
+  app.on('will-quit', (event) => {
+    event.preventDefault();
+    const patience = new Promise((resolve) => setTimeout(resolve, 5000));
+    void Promise.race([started.settle(), patience]).finally(() => {
+      app.exit();
+    });
+  });
   powerMonitor.on('resume', () => {
     started.wake();
   });

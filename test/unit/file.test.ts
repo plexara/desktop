@@ -43,6 +43,16 @@ describe('WholeFile', () => {
     expect(await file.read()).toBe('2');
   });
 
+  it('waits for what is being written', async () => {
+    const path = await temporaryPath('a.json');
+    const file = new WholeFile(path);
+    void file.write('1');
+    void file.write('2');
+    await file.settle();
+    expect(await readdir(dirname(path))).toEqual(['a.json']);
+    expect(await readFile(path, 'utf8')).toBe('2');
+  });
+
   it('sets a file aside', async () => {
     const path = await temporaryPath('a.json');
     const file = new WholeFile(path);

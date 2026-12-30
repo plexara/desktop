@@ -97,7 +97,7 @@ The app always asks the person to confirm before it adds a system.
 
 ### Network
 
-The app connects to the Plexara systems a person has added, and to GitHub for updates. Pages of the portal load what they load in a browser. The app follows the operating system's proxy settings.
+The app connects to the Plexara systems a person has added, and to GitHub for updates. Each tab shows the logo that its system names, from the address it names. Pages of the portal load what they load in a browser. The app follows the operating system's proxy settings.
 
 ## How it works
 
@@ -185,6 +185,8 @@ npm start
 | Command | What it does |
 |---|---|
 | `npm start` | Builds the app and runs it |
+| `npm run try` | The same, with two systems that stand in for Plexara, to add and sign in to |
+| `npm run try -- https://data.example.com` | The same, with a real system that has no support for the app yet |
 | `make verify` | The gate: every check below and more. It takes about a minute and needs Docker |
 | `make help` | Lists each check, to run one by itself, such as `make lint` |
 | `npm run format` | Formats the code |

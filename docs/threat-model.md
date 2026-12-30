@@ -42,6 +42,7 @@ This is written before the code it covers, and changes with it. The column **Sta
 | Something else speaks to the main process as the tab bar | A message counts only from the top frame of the app's own page at its exact address, and is parsed. A page of a system has no preload and no way to send one | Built |
 | One system reads the storage of another | Each has its own session partition. Removing the system or signing out clears it | Built |
 | Script gets into the app's own page | It is served from a fixed list of files with `default-src 'none'`. Names from outside are set as text | Built |
+| The logo that a system names attacks the app | It is asked for without cookies or redirects, over HTTPS or from the system itself, up to a megabyte, and only as an image. The page shows it as an `<img>`, where an SVG runs and loads nothing, from an address that only the app can open | Built |
 
 ## Links
 

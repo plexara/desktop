@@ -34,6 +34,11 @@ test('adds a system from its setup link, signs in and shows the portal', async (
 
   await expect.poll(() => visiblePages(app)).toEqual([`${acme.origin}/portal/`]);
   await expect(page.getByRole('button', { name: 'Our data' })).toBeVisible();
+  const logo = page.locator('.tab img');
+  await expect(logo).toHaveAttribute('src', /^logo\//); // its own, and not the one of the app
+  await expect
+    .poll(() => logo.evaluate((it: HTMLImageElement) => it.naturalWidth))
+    .toBeGreaterThan(0);
   expect(acme.devices.size).toBe(1);
 });
 
@@ -68,7 +73,14 @@ test('keeps systems, their order and their sign-ins for the next start', async (
   await expect.poll(() => visiblePages(first)).toEqual([`${other.origin}/portal/`]);
   await page.getByRole('button', { name: 'ACME' }).click();
   await expect.poll(() => visiblePages(first)).toEqual([`${acme.origin}/portal/`]);
+  await first.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0]?.setBounds({ x: 40, y: 60, width: 900, height: 620 });
+  });
   await first.close();
+  // Nothing was cut off, and the credential is the one that the system expects next.
+  const left = await readdir(dataDirectory);
+  expect(left.filter((name) => name.endsWith('.next'))).toEqual([]);
+  expect(await readFile(join(dataDirectory, 'window.json'), 'utf8')).toContain('"width":900');
 
   const second = await launch(dataDirectory);
   const names = (await second.firstWindow()).locator('.tab .name');
@@ -79,6 +91,29 @@ test('keeps systems, their order and their sign-ins for the next start', async (
   expect(await takeOpened(second)).toEqual([]);
   await second.close();
   await other.close();
+});
+
+test('ends only when a renewal that is running has left its credential', async ({
+  dataDirectory,
+  acme,
+}) => {
+  test.skip(process.platform === 'linux', 'without a key store no credential is kept');
+  const first = await launch(dataDirectory);
+  const portal = await addSystem(first, await first.firstWindow(), acme);
+  const count = () => acme.requests.filter((request) => request.endsWith('/renew')).length;
+  const before = count();
+  acme.renewalTime = 1000;
+  await portal.evaluate(() => {
+    location.href = '/portal/auth/login';
+  });
+  await expect.poll(count).toBe(before + 1);
+  await first.close();
+  for (const device of acme.devices) delete device.previous; // its minute is over
+  acme.renewalTime = 0;
+
+  const second = await launch(dataDirectory);
+  await expect.poll(() => visiblePages(second)).toEqual([`${acme.origin}/portal/`]);
+  await second.close();
 });
 
 test('keeps no credential in the open', async ({ app, page, acme, dataDirectory }) => {

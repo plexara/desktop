@@ -27,6 +27,7 @@ electronFuses:
   grantFileProtocolExtraPrivileges: false
 
 mac:
+  icon: assets/icon-mac.png
   category: public.app-category.business
   target:
     - dmg
@@ -34,10 +35,12 @@ mac:
   hardenedRuntime: false # an ad hoc signature cannot load Electron's framework with it
 
 win:
+  icon: assets/icon.png
   target:
     - nsis
 
 linux:
+  icon: assets/icon.png
   category: Office
   target:
     - AppImage

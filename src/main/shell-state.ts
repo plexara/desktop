@@ -15,6 +15,8 @@ export interface ShellFacts {
   platform: string;
   systems: readonly System[];
   phases: ReadonlyMap<string, Phase>;
+  /** The addresses of the logos that were found. */
+  logos: ReadonlyMap<string, string>;
   activeId: string | undefined;
   renamingId: string | undefined;
   offer: Offer | undefined;
@@ -34,8 +36,7 @@ export function describeShell(facts: ShellFacts): ShellState {
   const tabs = facts.systems.map((system): TabView => ({
     id: system.id,
     name: system.name,
-    letter: (Array.from(system.name)[0] ?? '').toLocaleUpperCase(),
-    color: parseInt(system.id.slice(0, 2), 16) % 6,
+    logo: facts.logos.get(system.id) ?? 'mark.svg',
     isActive: facts.offer === undefined && system.id === facts.activeId,
     isRenaming: system.id === facts.renamingId,
   }));

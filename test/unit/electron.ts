@@ -115,7 +115,12 @@ export const session = {
 
 export const app = { name: 'Plexara Desktop', isPackaged: false };
 export const net = {
-  fetch: vi.fn((address: string, init: RequestInit) => fetch(address, init)),
+  /** A unit test reaches the stand-in, and nothing beyond this computer. */
+  fetch: vi.fn((address: string, init: RequestInit) =>
+    address.startsWith('http://127.0.0.1:')
+      ? fetch(address, init)
+      : Promise.reject(new Error('net::ERR_NAME_NOT_RESOLVED')),
+  ),
   isOnline: vi.fn(() => true),
 };
 export const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: false });

@@ -51,6 +51,15 @@ describe('Vault', () => {
     expect((await Vault.load(path, createCipher())).get('a')).toBe('new');
   });
 
+  it('waits for what is being written', async () => {
+    const path = await temporaryPath('sign-ins.json');
+    const vault = await Vault.load(path, createCipher());
+    void vault.set('a', '1');
+    void vault.set('a', '2');
+    await vault.settle();
+    expect((await Vault.load(path, createCipher())).get('a')).toBe('2');
+  });
+
   it('writes and reads nothing without a cipher', async () => {
     const path = await temporaryPath('sign-ins.json');
     await writeFile(path, '{"b":"b2xk"}');
