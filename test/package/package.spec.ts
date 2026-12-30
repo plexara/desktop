@@ -60,7 +60,7 @@ test('starts and shows its page', async () => {
       const [context] = browser.contexts();
       if (context === undefined) throw new Error('the app has no browser context');
       const page = context.pages()[0] ?? (await context.waitForEvent('page'));
-      await expect(page.getByRole('heading')).toHaveText('Plexara Desktop');
+      await expect(page.getByRole('heading')).toHaveText('Add your first system');
       await browser.close();
     } finally {
       app.kill();

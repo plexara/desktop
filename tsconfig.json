@@ -19,5 +19,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "scripts", "*.ts"]
+  "include": ["src/main", "src/shared", "scripts", "*.ts"]
 }

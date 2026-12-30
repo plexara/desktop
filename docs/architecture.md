@@ -8,7 +8,7 @@ What the app does is in the [README](../README.md), and what it defends against 
 |---|---|---|
 | Main process, `src/main/` | Node.js inside Electron | All rights of the person who runs it. It holds every decision |
 | The app's own page, `src/page/` | A sandboxed renderer | Ours, but it gets no more than it needs |
-| A portal, one view for each system (milestone 2) | A sandboxed renderer with its own storage | None |
+| A portal, one view for each system, and its second windows | A sandboxed renderer with its own storage | None |
 
 The app contains no copy of the portal. Each view loads it from its own system.
 
@@ -16,14 +16,24 @@ The app contains no copy of the portal. Each view loads it from its own system.
 
 | File | Purpose |
 |---|---|
-| `src/main/main.ts` | Starts the app: one instance, the window, the menu |
+| `src/main/main.ts` | Starts the app: one instance, the links that come in, the key store |
+| `src/main/shell.ts` | The window: its tabs, which one shows, what a link offers, and the messages of the app's own page |
+| `src/main/tab.ts` | One system: its page, its renewals, and what shows in its place while there is none |
+| `src/main/sign-in.ts` | The sign-in of this computer at one system, with PKCE, and its renewal |
+| `src/main/shell-state.ts`, `src/main/actions.ts` | What the main process tells the app's own page, and what it takes from it |
+| `src/main/links.ts`, `src/main/external.ts` | Read the addresses that come in and go out |
+| `src/main/check-system.ts` | Asks an address whether it is a Plexara that this app can use |
+| `src/main/systems.ts`, `src/main/vault.ts`, `src/main/place.ts` | What is kept: the systems, their encrypted credentials, the place of the window. `file.ts` writes them whole |
+| `src/main/menus.ts` | The menus |
 | `src/main/app-page.ts` | Serves the app's own page at `plexara-desktop://app/` from a fixed list of files, with a content security policy |
-| `src/main/confine.ts` | Refuses permissions, downloads, navigation, redirects, new windows and `<webview>` for every session and page the app creates |
-| `src/page/` | The app's own page. It has no script yet |
-| `scripts/build.ts` | Bundles the main process with esbuild and copies the page, into `dist/` |
-| `Makefile`, `scripts/step.sh` | The gate, `make verify`, and how one step of it runs |
+| `src/main/confine.ts` | Refuses permissions, downloads, navigation, redirects, new windows and `<webview>` for every session and page the app creates, and holds the few things a system is given |
+| `src/page/` | The app's own page: the tab bar and the screens. `preload.ts` gives it two functions |
+| `src/shared/` | The types of the messages between the two |
+| `scripts/build.ts` | Bundles the main process, the preload and the page's script with esbuild, into `dist/` |
+| `Makefile`, `scripts/step.sh`, `scripts/verified.sh` | The gate, `make verify`, how one step of it runs, and the record of the files it passed on |
 | `electron-builder.yml` | Packages and fuses |
 | `test/unit/` | Vitest, without Electron |
+| `test/stand-in/` | A server that stands in for a Plexara, with the contract of the platform |
 | `test/app/` | Playwright, with the built app running |
 | `test/package/` | Playwright, with the packaged app |
 
@@ -31,7 +41,13 @@ The app contains no copy of the portal. Each view loads it from its own system.
 
 **Refuse first.** `confine.ts` listens for every session and page as it is created. A page added later therefore starts with nothing, and the code that adds it gives it what it needs.
 
-**Two schemes.** `plexara:` will be registered with the operating system (milestone 2), and anybody can then open such a link. `plexara-desktop:` exists only inside the app and serves its page. `file:` is not used, because it would give a page more rights than a web page has.
+**Two schemes.** `plexara:` is registered with the operating system when the app is installed, and anybody can open such a link. A build that is not installed does not register it. `plexara-desktop:` exists only inside the app and serves its page. `file:` is not used, because it would give a page more rights than a web page has.
+
+**The main process decides, the page draws.** The app's own page gets the whole state each time it changes and sends back what the person pressed. It decides nothing, so there is one place to look for what happens.
+
+**One view for each system, always there.** The page of a system lies over the app's own page, below the tab bar, and is hidden while a screen shows. It goes on running when another tab is active, so it can count and notify.
+
+**The cookie is renewed ahead of time.** It lasts 15 minutes, and the app gets a new one every ten and when the computer wakes up. When the portal asks for its sign-in page all the same, the app stops that, renews, and opens the page again. Only a refusal shows the sign-in screen, and only the person opens the browser.
 
 **The main process is one bundle.** Libraries are built into `dist/main.js`, so a package contains no `node_modules`, and what it contains can be read in one place. Everything in `package.json` is therefore a development dependency.
 

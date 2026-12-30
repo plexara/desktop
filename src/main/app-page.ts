@@ -14,11 +14,16 @@ export const appPageUrl = `${appScheme.scheme}://app/index.html`;
 /** Every file the page may load. A request for anything else is refused, so no path is resolved. */
 const files = new Map([
   [appPageUrl, { name: 'index.html', type: 'text/html; charset=utf-8' }],
+  [
+    `${appScheme.scheme}://app/page.js`,
+    { name: 'page.js', type: 'text/javascript; charset=utf-8' },
+  ],
   [`${appScheme.scheme}://app/style.css`, { name: 'style.css', type: 'text/css; charset=utf-8' }],
 ]);
 
 const contentSecurityPolicy = [
   "default-src 'none'",
+  "script-src 'self'",
   "style-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",

@@ -23,7 +23,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint --max-warnings 0 .",
-    "typecheck": "tsc -p . && tsc -p test",
+    "typecheck": "tsc -p . && tsc -p src/page && tsc -p test",
     "test": "vitest run --coverage",
     "test:app": "npm run build && playwright test --project=app",
     "package": "npm run build && electron-builder --publish never",

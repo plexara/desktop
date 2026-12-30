@@ -169,7 +169,7 @@ The app sends no usage data, analytics or crash reports to anybody. It keeps on 
 
 ## Development
 
-The app is being built in the milestones of [issue #1](https://github.com/plexara/desktop/issues/1). So far it opens a window that says so, on all three systems, with the checks and packages around it.
+The app is being built in the milestones of [issue #1](https://github.com/plexara/desktop/issues/1). So far it adds systems from their link, signs in with the browser, stays signed in and shows each system in its tab. This needs the platform's side, so today it works only with the server in `test/stand-in/`.
 
 You need [Node.js](https://nodejs.org) 26. The exact version the builds use is in `.node-version`.
 

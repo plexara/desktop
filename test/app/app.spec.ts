@@ -27,7 +27,7 @@ const test = base.extend<{ dataDirectory: string; app: ElectronApplication; page
 
 test('opens one window with the page of the app', async ({ app, page, dataDirectory }) => {
   await expect(page).toHaveTitle('Plexara Desktop');
-  await expect(page.getByRole('heading')).toHaveText('Plexara Desktop');
+  await expect(page.getByRole('heading')).toHaveText('Add your first system');
   await expect(page.locator('body')).toHaveCSS('display', 'grid'); // the stylesheet loaded
   expect(app.windows()).toHaveLength(1);
   expect(await app.evaluate(({ app }) => app.getPath('userData'))).toBe(dataDirectory);

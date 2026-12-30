@@ -29,16 +29,19 @@ This is written before the code it covers, and changes with it. The column **Sta
 | Threat | Defense | State |
 |---|---|---|
 | A page runs programs or reads files | Chromium's sandbox, context isolation, no Node.js, in every renderer | Built |
-| A page uses the camera, the location, a USB device and so on | Every permission is refused, in every session | Built |
-| A page goes somewhere else and imitates a sign-in | Navigation, redirects, new windows and `<webview>` are refused unless a view allows them. A view stays on its system's exact origin, redirects included. Other addresses open in the browser | Refusal built, views in 2 |
-| A page has the app open a dangerous address, such as `file:` or the scheme of another program | `shell.openExternal` gets only `https:`, `http:` and `mailto:`, after parsing | 2 |
+| A page uses the camera, the location, a USB device and so on | Every permission is refused, in every session. Only two are given, to the exact origin of a system in its own session: writing text to the clipboard, and filling the screen | Built |
+| A page puts a harmful file on the computer | The person is asked where to save each file, and the app never opens one | Built |
+| A page goes somewhere else and imitates a sign-in | Navigation, redirects, new windows and `<webview>` are refused unless a view allows them. A view, and a second window of the same system, stay on the system's exact origin, redirects included. Other addresses open in the browser | Built |
+| A page has the app open a dangerous address, such as `file:` or the scheme of another program | `shell.openExternal` gets only `https:`, `http:` and `mailto:`, after parsing | Built |
+| A page opens many addresses in the browser | It can, as in a browser that allows pop-ups. They are ordinary pages there | Accepted |
 | Content in a frame uses `window.plexaraDesktop` | The preload runs in the top frame only. Each message is checked again in the main process: top frame, exact origin of the tab, path under `/portal/` | 4 |
 | A page speaks for another system | A message belongs to the view it came from. It never names a system | 4 |
 | `notify` opens something else when clicked | It takes a path, which is resolved against the system's origin and refused if the origin changes | 4 |
 | `notify` imitates another system or the app | A notification always names the system it came from. Its text is only text, with a limit on length and number | 4 |
-| A page imitates the app's own screens | The tab bar is outside the page, and a page cannot draw over it | 2 |
-| One system reads the storage of another | Each has its own session partition. Removing the system clears it | 2 |
-| Script gets into the app's own page | It is served from a fixed list of files with `default-src 'none'`. Names from outside are set as text | Policy built, names in 2 |
+| A page imitates the app's own screens | The tab bar is outside the page, and a page cannot draw over it, except while it fills the screen, which the operating system shows | Built |
+| Something else speaks to the main process as the tab bar | A message counts only from the top frame of the app's own page at its exact address, and is parsed. A page of a system has no preload and no way to send one | Built |
+| One system reads the storage of another | Each has its own session partition. Removing the system or signing out clears it | Built |
+| Script gets into the app's own page | It is served from a fixed list of files with `default-src 'none'`. Names from outside are set as text | Built |
 
 ## Links
 
@@ -46,23 +49,23 @@ Anybody can make the person's computer open a `plexara://` link. It is hostile u
 
 | Threat | Defense | State |
 |---|---|---|
-| A link adds an attacker's system | The person confirms. The address is the prominent part, because the sender chooses the name. A name in other letters is shown in its `xn--` form | 2 |
-| An address that misleads or reaches inside | `https` only, no user name or password, no path, a limit on length. Loopback `http` works only in development builds | 2 |
-| A link changes a system that is there | It opens the tab and changes nothing | 2 |
-| Many links, to tire the person or fill the screen | One confirmation at a time. More are dropped | 2 |
-| An `auth` link signs the person in as the attacker | The app ignores a `state` it did not make, that was used, or that is late. The state belongs to one system, and the link's `url` has to match it | 3 |
-| Another program catches the `auth` link | The code works once, and only with the PKCE verifier, which never leaves the main process | 3 |
+| A link adds an attacker's system | The person confirms. The address is the prominent part, because the sender chooses the name. A name in other letters is shown in its `xn--` form. Nothing is asked of the address before that | Built |
+| An address that misleads or reaches inside | `https` only, no user name or password, no path, a limit on length. Loopback `http` works only in development builds | Built |
+| A link changes a system that is there | It opens the tab and changes nothing | Built |
+| Many links, to tire the person or fill the screen | One confirmation at a time. More are dropped | Built |
+| An `auth` link signs the person in as the attacker | The app ignores a `state` it did not make, that was used, or that is late. The state belongs to one system, and the link's `url` has to match it | Built |
+| Another program catches the `auth` link | The code works once, and only with the PKCE verifier, which never leaves the main process | Built |
 
 ## Sign-in and storage
 
 | Threat | Defense | State |
 |---|---|---|
-| The renewal credential is read from the disk | Encrypted with `safeStorage`. On Linux without a key store it stays in memory | 3 |
+| The renewal credential is read from the disk | Encrypted with `safeStorage`. On Linux without a key store it stays in memory | Built |
 | Cookies are read from the disk | The fuse for cookie encryption. On Linux without a key store this does not protect them, and the cookie lasts 15 minutes | Fuse built |
-| A stolen renewal credential | Each use replaces it, and the server ends the session when an old one is used | 3, server |
-| A page gets the renewal credential | Only the main process has it. `renewSession` answers yes or no | 3 |
-| Secrets in a log or an error | Neither has codes, verifiers, credentials, cookies or full sign-in addresses | 3 |
-| Somebody on the network | HTTPS with the operating system's trust. A certificate error cannot be passed | 2 |
+| A stolen renewal credential | Each use replaces it, and the server ends the session when an old one is used | Built, and the server |
+| A page gets the renewal credential | Only the main process has it. `renewSession` answers yes or no | Built, `renewSession` in 4 |
+| Secrets in a log or an error | Neither has codes, verifiers, credentials, cookies or full sign-in addresses | Built |
+| Somebody on the network | HTTPS with the operating system's trust. A certificate error cannot be passed | Built |
 
 ## Packages and supply chain
 
@@ -96,4 +99,3 @@ Anybody can make the person's computer open a `plexara://` link. It is hostile u
 ## Open questions
 
 - **Updates on Linux.** The README says that an update with a wrong signature is not installed. macOS and Windows check the signature of the package. What `electron-updater` checks on Linux has to be looked at in milestone 5, and either the check is added or the README changes.
-- **Downloads.** The portal exports files. Milestone 2 has to say where they are saved. The app must not open one by itself. Until then every download is refused.

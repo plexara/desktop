@@ -11,7 +11,7 @@ describe('appScheme', () => {
 });
 
 describe('answerAppPage', () => {
-  it('serves the page with a policy that allows its stylesheet and nothing else', async () => {
+  it('serves the page with a policy that allows its own script and stylesheet and nothing else', async () => {
     const response = await answerAppPage({ method: 'GET', url: appPageUrl }, read);
 
     expect(response.status).toBe(200);
@@ -20,6 +20,7 @@ describe('answerAppPage', () => {
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(response.headers.get('Content-Security-Policy')?.split('; ')).toEqual([
       "default-src 'none'",
+      "script-src 'self'",
       "style-src 'self'",
       "base-uri 'none'",
       "form-action 'none'",
@@ -65,5 +66,12 @@ describe('answerAppPage', () => {
     const response = await answerAppPage({ method: 'POST', url: appPageUrl }, read);
 
     expect(response.status).toBe(404);
+  });
+
+  it('serves its script', async () => {
+    const read = vi.fn(() => Promise.resolve('script'));
+    const response = await answerAppPage(new Request('plexara-desktop://app/page.js'), read);
+    expect(response.headers.get('Content-Type')).toBe('text/javascript; charset=utf-8');
+    expect(read).toHaveBeenCalledExactlyOnceWith('page.js');
   });
 });

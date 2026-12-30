@@ -1,12 +1,304 @@
+/* The colors are those of the portal, so that the app and the page in it look like one. */
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+  --strip: light-dark(#e4e8ed, #0f1216);
+  --ground: light-dark(#f3f5f7, #15181d);
+  --card: light-dark(#fff, #1b1f25);
+  --text: light-dark(#1a1f26, #e4e8ed);
+  --quiet: light-dark(#576069, #a2abb6);
+  --line: light-dark(#d6dce3, #343b47);
+  --edge: light-dark(#7b8793, #757f8b);
+  --action: light-dark(#0a7489, #3fb8c9);
+  --on-action: light-dark(#fff, #101317);
+  --selected: light-dark(#e1f2f5, #17333b);
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 body {
   display: grid;
-  min-height: 100vh;
+  grid-template-rows: 48px minmax(0, 1fr);
+  height: 100vh;
   margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  cursor: default;
+  user-select: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+#strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  /* The space that the window's own buttons leave, on whichever side they are. */
+  margin-left: env(titlebar-area-x, 0);
+  width: env(titlebar-area-width, 100%);
+  padding: 0 12px;
+  overflow: hidden;
+  -webkit-app-region: drag;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 48px;
+  border-bottom: 1px solid var(--line);
+  background: var(--strip);
+}
+
+.title {
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tab,
+.more {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 108px;
+  max-width: 220px;
+  height: 34px;
+  padding: 0 12px 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 500;
+  -webkit-app-region: no-drag;
+}
+
+.tab:hover,
+.more {
+  background: var(--line);
+  color: var(--text);
+}
+
+.tab.active {
+  flex-shrink: 0;
+  background: var(--card);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+}
+
+.more {
+  flex: none;
+  min-width: 0;
+  margin-left: auto;
+  padding: 0 12px;
+  font-weight: 600;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab input {
+  width: 140px;
+  border: 0;
+  background: transparent;
+  outline: 0;
+}
+
+.tile {
+  display: grid;
+  flex: none;
   place-items: center;
-  text-align: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: #a9c8f5;
+  color: #15202b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tile[data-color='1'] {
+  background: #a7dcc3;
+}
+
+.tile[data-color='2'] {
+  background: #cfb9f3;
+}
+
+.tile[data-color='3'] {
+  background: #f0b7c6;
+}
+
+.tile[data-color='4'] {
+  background: #a7d9dc;
+}
+
+.tile[data-color='5'] {
+  background: #efc9a1;
+}
+
+.tile.plus {
+  background: var(--line);
+  color: var(--text);
+}
+
+.tile.large {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 22px;
+  border-radius: 11px;
+  font-size: 26px;
+}
+
+#screen {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 580px);
+  margin: auto;
+  padding: 32px 40px;
+  overflow: auto;
+  max-height: 100%;
+}
+
+h1 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+h1.small {
+  font-size: 20px;
+}
+
+p {
+  margin: 14px 0 0;
+  font-size: 16px;
+}
+
+.lead {
+  color: var(--quiet);
+  font-size: 17px;
+}
+
+.lead strong {
+  color: var(--text);
+}
+
+.quiet,
+.hint {
+  color: var(--quiet);
+  font-size: 15px;
+}
+
+.host {
+  margin-top: 6px;
+}
+
+.hint {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.example {
+  display: grid;
+  gap: 4px;
+  margin-top: 28px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.example span {
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+code {
+  font:
+    500 15px ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.address {
+  margin-top: 20px;
+  padding: 22px 24px;
+  border-radius: 8px;
+  background: var(--selected);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+label {
+  display: block;
+  margin-top: 26px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#name {
+  width: 100%;
+  height: 44px;
+  margin-top: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--card);
+  font-size: 16px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 26px;
+}
+
+.buttons button {
+  height: 44px;
+  padding: 0 22px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: transparent;
+  font-weight: 600;
+}
+
+.buttons .primary {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+}
+
+.buttons button:disabled {
+  opacity: 0.6;
 }
