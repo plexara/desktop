@@ -1,8 +1,8 @@
 import type { CustomScheme } from 'electron';
 
 /**
- * The scheme of the app's own page. It is not `plexara:`, which is registered with the operating
- * system for links from outside. Nothing outside the app can open an address of this scheme.
+ * The scheme of the app's own page. It is not `plexara:`, which will be
+ * registered with the operating system for links from outside (milestone 2). Nothing outside the app can open an address of this scheme.
  */
 export const appScheme: CustomScheme = {
   scheme: 'plexara-desktop',

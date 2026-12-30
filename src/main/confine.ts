@@ -1,18 +1,24 @@
 import type { App, Session, WebContents } from 'electron';
 
-/** Refuses every permission a page can ask for, such as camera, location and USB devices. */
-function refusePermissions(session: Session): void {
+/** Refuses downloads and every permission, such as camera, location and USB devices. */
+function confineSession(session: Session): void {
   session.setPermissionRequestHandler((_contents, _permission, answer) => {
     answer(false);
   });
   session.setPermissionCheckHandler(() => false);
   session.setDevicePermissionHandler(() => false);
+  session.on('will-download', (event) => {
+    event.preventDefault();
+  });
 }
 
-/** Keeps a page where it was loaded: no navigation, no new windows and no `<webview>`. */
-function refuseNavigation(contents: WebContents): void {
+/** Keeps a page at the address it was loaded from: no navigation, redirect, window or `<webview>`. */
+function confinePage(contents: WebContents): void {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-frame-navigate', (event) => {
+    event.preventDefault();
+  });
+  contents.on('will-redirect', (event) => {
     event.preventDefault();
   });
   contents.on('will-attach-webview', (event) => {
@@ -25,8 +31,8 @@ function refuseNavigation(contents: WebContents): void {
  * nothing and has to be given what it needs.
  */
 export function confineEverything(app: App): void {
-  app.on('session-created', refusePermissions);
+  app.on('session-created', confineSession);
   app.on('web-contents-created', (_event, contents) => {
-    refuseNavigation(contents);
+    confinePage(contents);
   });
 }

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 
 import { _electron, expect, test as base } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -33,15 +34,16 @@ test('opens one window with the page of the app', async ({ app, page, dataDirect
 });
 
 test('gives the page a sandbox and nothing of Node.js or Electron', async ({ app, page }) => {
-  const sandboxed = await app.evaluate(({ app, webContents }) => {
-    const ids = webContents.getAllWebContents().map((contents) => contents.getOSProcessId());
-    return app
-      .getAppMetrics()
-      .filter((metric) => ids.includes(metric.pid))
-      .map((metric) => metric.sandboxed);
-  });
-  // Electron reports this on macOS and Windows only.
-  expect(sandboxed).toEqual([process.platform === 'linux' ? undefined : true]);
+  const [pid] = await app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().map((contents) => contents.getOSProcessId()),
+  );
+  if (process.platform === 'linux') {
+    // Electron does not report it here. 2 means that a filter limits the system calls.
+    expect(await readFile(`/proc/${String(pid)}/status`, 'utf8')).toMatch(/^Seccomp:\s+2$/m);
+  } else {
+    const metrics = await app.evaluate(({ app }) => app.getAppMetrics());
+    expect(metrics.find((metric) => metric.pid === pid)?.sandboxed).toBe(true);
+  }
   expect(
     await page.evaluate(() =>
       ['require', 'process', 'module', 'Buffer', 'electron'].filter((name) => name in window),
@@ -91,8 +93,15 @@ test('refuses permissions', async ({ page }) => {
 
 test('a second start shows the window that is open', async ({ app, page, dataDirectory }) => {
   await expect(page).toHaveTitle('Plexara Desktop');
-  await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0]?.minimize();
+  // Asked of the calls: whether a window is minimized depends on the window manager.
+  const window = await app.evaluateHandle(({ BrowserWindow }) => {
+    const [window] = BrowserWindow.getAllWindows();
+    if (window === undefined) throw new Error('the app has no window');
+    const calls: string[] = [];
+    window.isMinimized = () => true;
+    window.restore = () => calls.push('restore');
+    window.focus = () => calls.push('focus');
+    return { calls };
   });
   const executable = await app.evaluate(() => process.execPath);
 
@@ -100,11 +109,6 @@ test('a second start shows the window that is open', async ({ app, page, dataDir
   const [code] = (await once(second, 'exit')) as [number | null];
 
   expect(code).toBe(0);
-  await expect
-    .poll(() =>
-      app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows().map((window) => window.isMinimized()),
-      ),
-    )
-    .toEqual([false]);
+  await expect.poll(() => window.evaluate(({ calls }) => calls)).toEqual(['restore', 'focus']);
+  expect(app.windows()).toHaveLength(1);
 });

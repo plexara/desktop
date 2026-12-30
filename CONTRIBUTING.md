@@ -27,7 +27,7 @@ A pull request is merged when every check passes. GitHub refuses it otherwise.
 
 | Step | What it holds |
 |---|---|
-| `lint` | Strict typed rules. In `src/`, options that turn a protection off are refused, and a comment cannot disable a rule |
+| `lint` | Strict typed rules. In `src/`, options that turn a protection off are refused, and a comment cannot disable a rule, a coverage limit or a mutation |
 | `unit` | 90% coverage in each file, not on average |
 | `mutation` | [Stryker](https://stryker-mutator.io) changes the code and expects a test to fail. At least 95% of the changes have to be noticed |
 | `dead-code` | No unused file, export or dependency |

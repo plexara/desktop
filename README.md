@@ -193,12 +193,10 @@ npm start
 | `npm run package` | Makes unsigned packages for your computer in `release/` |
 | `npm run test:package` | Tests the app that `npm run package` made |
 
-On Linux, building the `.rpm` needs `rpmbuild`, from the package `rpm` or `rpm-build`. Ubuntu 23.10 and later stop Electron's sandbox when it runs from `node_modules`. Give its helper the rights it needs after each install of Electron, and do not turn the sandbox off:
+On Linux, building the `.rpm` needs `rpmbuild`, from the package `rpm` or `rpm-build`. Ubuntu 23.10 and later stop Electron's sandbox when it runs from this folder. Allow it once, and do not turn the sandbox off:
 
 ```sh
-npx --no-install install-electron --no
-sudo chown root:root node_modules/electron/dist/chrome-sandbox
-sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+sudo scripts/allow-sandbox.sh
 ```
 
 | Part | Choice |

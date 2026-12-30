@@ -1,6 +1,6 @@
 {
   "globs": ["**/*.md"],
-  "ignores": ["node_modules", "release", "build", "dist"],
+  "ignores": ["node_modules", "release", "build", "dist", "coverage", "test-results"],
   "config": {
     "line-length": false,
     "table-column-style": false,

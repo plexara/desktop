@@ -6,11 +6,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { confineEverything } from '../../src/main/confine.ts';
 
 function createSession() {
-  return {
+  return Object.assign(new EventEmitter(), {
     setPermissionRequestHandler: vi.fn<Session['setPermissionRequestHandler']>(),
     setPermissionCheckHandler: vi.fn<Session['setPermissionCheckHandler']>(),
     setDevicePermissionHandler: vi.fn<Session['setDevicePermissionHandler']>(),
-  };
+  });
 }
 
 function createContents() {
@@ -20,7 +20,7 @@ function createContents() {
 }
 
 describe('confineEverything', () => {
-  it('refuses every permission in a session created later', () => {
+  it('refuses every permission and download in a session created later', () => {
     const app = new EventEmitter();
     confineEverything(app as App);
     const session = createSession();
@@ -44,9 +44,12 @@ describe('confineEverything', () => {
         device: {} as Electron.USBDevice,
       }),
     ).toBe(false);
+    const download = { preventDefault: vi.fn() };
+    session.emit('will-download', download);
+    expect(download.preventDefault).toHaveBeenCalledOnce();
   });
 
-  it('refuses new windows, navigation and webviews in a page created later', () => {
+  it('refuses new windows, navigation, redirects and webviews in a page created later', () => {
     const app = new EventEmitter();
     confineEverything(app as App);
     const contents = createContents();
@@ -57,7 +60,7 @@ describe('confineEverything', () => {
     expect(open?.({ url: 'https://data.example.com' } as Electron.HandlerDetails)).toEqual({
       action: 'deny',
     });
-    for (const name of ['will-frame-navigate', 'will-attach-webview']) {
+    for (const name of ['will-frame-navigate', 'will-redirect', 'will-attach-webview']) {
       const event = { preventDefault: vi.fn() };
       contents.emit(name, event);
       expect(event.preventDefault, name).toHaveBeenCalledOnce();

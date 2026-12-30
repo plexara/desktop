@@ -46,8 +46,6 @@ if (app.requestSingleInstanceLock()) {
   protocol.registerSchemesAsPrivileged([appScheme]);
   confineEverything(app);
 
-  app.on('second-instance', showWindow);
-  app.on('activate', showWindow);
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
   });
@@ -58,6 +56,9 @@ if (app.requestSingleInstanceLock()) {
     );
     setMenu();
     showWindow();
+    // Not earlier: both can come before the app is able to open a window.
+    app.on('second-instance', showWindow);
+    app.on('activate', showWindow);
   });
 } else {
   app.quit();

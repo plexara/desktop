@@ -52,11 +52,14 @@ test('starts and shows its page', async () => {
     const exited = once(app, 'exit');
     try {
       const portFile = join(dataDirectory, 'DevToolsActivePort');
-      await expect.poll(() => existsSync(portFile), { timeout: 20_000 }).toBe(true);
-      const [port] = (await readFile(portFile, 'utf8')).split('\n');
+      const readPort = async () =>
+        existsSync(portFile) ? (await readFile(portFile, 'utf8')).split('\n')[0] : '';
+      await expect.poll(readPort, { timeout: 20_000 }).toMatch(/^\d+$/);
+      const port = await readPort();
       const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port ?? ''}`);
-      const page = browser.contexts()[0]?.pages()[0];
-      if (page === undefined) throw new Error('the app has no page');
+      const [context] = browser.contexts();
+      if (context === undefined) throw new Error('the app has no browser context');
+      const page = context.pages()[0] ?? (await context.waitForEvent('page'));
       await expect(page.getByRole('heading')).toHaveText('Plexara Desktop');
       await browser.close();
     } finally {

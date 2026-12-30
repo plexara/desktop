@@ -30,7 +30,7 @@ This is written before the code it covers, and changes with it. The column **Sta
 |---|---|---|
 | A page runs programs or reads files | Chromium's sandbox, context isolation, no Node.js, in every renderer | Built |
 | A page uses the camera, the location, a USB device and so on | Every permission is refused, in every session | Built |
-| A page goes somewhere else and imitates a sign-in | Navigation, new windows and `<webview>` are refused unless a view allows them. A view stays on its system's exact origin, redirects included. Other addresses open in the browser | Refusal built, views in 2 |
+| A page goes somewhere else and imitates a sign-in | Navigation, redirects, new windows and `<webview>` are refused unless a view allows them. A view stays on its system's exact origin, redirects included. Other addresses open in the browser | Refusal built, views in 2 |
 | A page has the app open a dangerous address, such as `file:` or the scheme of another program | `shell.openExternal` gets only `https:`, `http:` and `mailto:`, after parsing | 2 |
 | Content in a frame uses `window.plexaraDesktop` | The preload runs in the top frame only. Each message is checked again in the main process: top frame, exact origin of the tab, path under `/portal/` | 4 |
 | A page speaks for another system | A message belongs to the view it came from. It never names a system | 4 |
@@ -70,8 +70,9 @@ Anybody can make the person's computer open a `plexara://` link. It is hostile u
 |---|---|---|
 | The installed app is used to run other code | Fuses, listed below | Built |
 | The app's files are changed after installing | ASAR integrity on macOS and Windows. Electron does not have it on Linux, where `.deb` and `.rpm` install files only an administrator can change | Built |
-| A harmful package from npm | Exact versions with a lock file, no install scripts, a week's wait before a new version, a dependency review for each pull request | Built |
+| A harmful package from npm | Exact versions with a lock file that may only point at the npm registry's own address for each package, no install scripts, a week's wait before a new version, a dependency review for each pull request | Built |
 | A change that weakens a protection is merged unseen | Lint refuses the options that turn one off, tests of the running and the packaged app, and a branch rule that needs every check | Built |
+| A change to the gate itself is merged unseen | The checks run the Makefile, the workflows and the settings of the pull request they judge, so they cannot catch this. Only the review by another agent does, and CodeQL's rule, which GitHub holds | Accepted |
 | A harmful GitHub Action | Actions pinned to a commit, the least permissions for each job, no secrets in the checks | Built |
 | A changed release or update | Signed packages from a protected environment, checksums and provenance | 5 |
 | Holes in an old Chromium | A supported Electron version, checked on a schedule | 5 |
@@ -95,4 +96,4 @@ Anybody can make the person's computer open a `plexara://` link. It is hostile u
 ## Open questions
 
 - **Updates on Linux.** The README says that an update with a wrong signature is not installed. macOS and Windows check the signature of the package. What `electron-updater` checks on Linux has to be looked at in milestone 5, and either the check is added or the README changes.
-- **Downloads.** The portal exports files. Milestone 2 has to say where they are saved. The app must not open one by itself.
+- **Downloads.** The portal exports files. Milestone 2 has to say where they are saved. The app must not open one by itself. Until then every download is refused.

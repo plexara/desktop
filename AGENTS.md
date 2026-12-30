@@ -24,7 +24,7 @@ Nobody reads the code before it is merged. The gates and the review below take t
 
 1. Work on a branch. Run the tests of what you change while you work.
 2. Run `make verify` when the work is done. A failure is explained and fixed, not run again until it passes.
-3. Have the whole diff reviewed by an agent that did not write it, for correctness and as an attacker. Fix what it finds, or write in the pull request why it is not a problem.
+3. Have the whole diff reviewed by an agent that did not write it, for correctness and as an attacker. Name every change to the `Makefile`, `.github/`, `.githooks/`, `scripts/` and the settings of the tools, because a pull request is judged by its own copy of the gate. Fix what it finds, or write in the pull request why it is not a problem.
 4. Open the pull request. Say what you verified and how, and what you did not.
 5. When every check is green, squash and merge. Never merge with a check that failed, is missing or was skipped, and never use an administrator's rights to do it.
 
