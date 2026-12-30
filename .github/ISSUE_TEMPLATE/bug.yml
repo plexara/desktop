@@ -1,0 +1,39 @@
+name: Bug
+description: Something in the app is wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is public. Leave out names, addresses and screenshots of private systems.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what happened, and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the app
+      description: On macOS, in the menu under About Plexara Desktop.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+      placeholder: Windows 11 25H2, Arm
+    validations:
+      required: true
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Does it also happen when you open Plexara in a browser?
+      options:
+        - 'No'
+        - 'Yes'
+        - Does not apply
+    validations:
+      required: true

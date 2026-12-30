@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Something wrong in a page of the portal
+    url: https://github.com/txn2/mcp-data-platform/issues
+    about: If it also happens in a browser, it belongs to the platform.
+  - name: Security vulnerability
+    url: https://github.com/plexara/desktop/security/policy
+    about: Please do not open a public issue. The policy says how to report it.
