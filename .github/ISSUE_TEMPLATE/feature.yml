@@ -1,0 +1,22 @@
+name: Idea
+description: Something the app should do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If it would help in a browser too, it belongs in the
+        [platform](https://github.com/txn2/mcp-data-platform/issues).
+        This repository is public. Leave out names and addresses of private systems.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should the app do?
+    validations:
+      required: true

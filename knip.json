@@ -1,0 +1,6 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "entry": ["src/main/main.ts", "scripts/*.ts"],
+  "project": ["src/**/*.{ts,mts,cts}", "scripts/**/*.{ts,mts,cts}", "test/**/*.{ts,mts,cts}"],
+  "ignoreDependencies": ["markdownlint-cli2"]
+}

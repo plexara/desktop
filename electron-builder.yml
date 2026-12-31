@@ -1,0 +1,39 @@
+# Packages are not signed yet. Signing and updates come with the first release.
+appId: io.plexara.desktop
+productName: Plexara Desktop
+artifactName: plexara-desktop-${version}-${os}-${arch}.${ext}
+directories:
+  output: release
+files:
+  - dist/**
+  - '!dist/**/*.map'
+  - package.json
+  - LICENSE
+
+# See docs/threat-model.md. test/package checks these in the finished app.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+
+mac:
+  category: public.app-category.business
+  target:
+    - dmg
+  identity: '-' # ad hoc: Apple silicon does not run an app without any signature
+  hardenedRuntime: false # an ad hoc signature cannot load Electron's framework with it
+
+win:
+  target:
+    - nsis
+
+linux:
+  category: Office
+  target:
+    - AppImage
+    - deb
+    - rpm
