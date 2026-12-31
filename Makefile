@@ -22,7 +22,7 @@ setup: ## Install the dependencies, and the hook that runs verify before a push
 	git config core.hooksPath .githooks
 
 verify: ## The gate: everything below. Run it before a push
-	@$(MAKE) --no-print-directory --keep-going -j4 verify-static verify-app
+	@scripts/verified.sh $(MAKE) --no-print-directory --keep-going -j4 verify-static verify-app
 	@echo "make verify: PASS"
 
 verify-static: $(STATIC) $(UNIT) ## What does not depend on the operating system

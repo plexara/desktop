@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+
+import { describeShell } from '../../src/main/shell-state.ts';
+import type { ShellFacts } from '../../src/main/shell-state.ts';
+
+const acme = { id: '0a000000', origin: 'https://data.example.com', name: 'acme' };
+const other = { id: '07000000', origin: 'https://example.org:8443', name: '😀 Other' };
+const describeWith = (facts: Partial<ShellFacts>) =>
+  describeShell({
+    platform: 'darwin',
+    systems: [acme, other],
+    phases: new Map(),
+    logos: new Map([[acme.id, 'logo/1']]),
+    activeId: acme.id,
+    renamingId: undefined,
+    offer: undefined,
+    ...facts,
+  });
+
+describe('describeShell', () => {
+  it('describes the tabs', () => {
+    const state = describeWith({ renamingId: other.id });
+    expect(state.platform).toBe('darwin');
+    expect(state.tabs).toEqual([
+      { id: acme.id, name: 'acme', logo: 'logo/1', isActive: true, isRenaming: false },
+      { id: other.id, name: '😀 Other', logo: 'mark.svg', isActive: false, isRenaming: true },
+    ]);
+  });
+
+  it('has tabs only when there is something to choose', () => {
+    const offer = { origin: 'https://new.example.com', name: 'New' };
+    const none = { systems: [], activeId: undefined };
+    expect(describeWith(none).bar).toBe('title');
+    expect(describeWith({ ...none, offer }).bar).toBe('title');
+    expect(describeWith({ systems: [acme] }).bar).toBe('title');
+    expect(describeWith({ systems: [acme], offer }).bar).toBe('tabs');
+    expect(describeWith({}).bar).toBe('tabs');
+  });
+
+  it('describes the active system', () => {
+    const [tab] = describeWith({}).tabs;
+    const host = 'data.example.com';
+    expect(describeWith({}).screen).toEqual({ kind: 'loading', tab, host });
+    for (const kind of ['open', 'waiting', 'signed-out'] as const) {
+      const phases = new Map([[acme.id, { kind }]]);
+      expect(describeWith({ phases }).screen).toEqual({ kind, tab, host });
+    }
+    const phases = new Map([[acme.id, { kind: 'problem', problem: 'crashed' } as const]]);
+    expect(describeWith({ phases }).screen).toEqual({
+      kind: 'problem',
+      problem: 'crashed',
+      name: 'acme',
+      host,
+    });
+    expect(describeWith({ activeId: other.id }).screen).toMatchObject({ host: 'example.org:8443' });
+  });
+
+  it('describes the first start', () => {
+    expect(describeWith({ systems: [], activeId: undefined }).screen).toEqual({
+      kind: 'first-start',
+    });
+  });
+
+  it('shows an offer in the place of the active system', () => {
+    const offer = { origin: 'https://new.example.com', name: 'New' };
+    const screen = { kind: 'confirm', host: 'new.example.com', name: 'New' };
+    const state = describeWith({ offer });
+    expect(state.screen).toEqual({ ...screen, isChecking: false });
+    expect(state.tabs.map((tab) => tab.isActive)).toEqual([false, false]);
+    for (const check of ['checking', 'ready'] as const) {
+      expect(describeWith({ offer: { ...offer, check } }).screen).toEqual({
+        ...screen,
+        isChecking: true,
+      });
+    }
+    for (const check of ['unreachable', 'insecure', 'not-plexara', 'too-old', 'off'] as const) {
+      expect(describeWith({ offer: { ...offer, check } }).screen).toEqual({
+        kind: 'problem',
+        problem: `add-${check}`,
+        name: 'New',
+        host: 'new.example.com',
+      });
+    }
+  });
+});

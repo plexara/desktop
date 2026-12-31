@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { answerAppPage, appPageUrl, appScheme } from '../../src/main/app-page.ts';
+import { answerAppPage, answerLogo, appPageUrl, appScheme } from '../../src/main/app-page.ts';
 
 const read = (name: string) => Promise.resolve(`content of ${name}`);
 
@@ -11,7 +11,7 @@ describe('appScheme', () => {
 });
 
 describe('answerAppPage', () => {
-  it('serves the page with a policy that allows its stylesheet and nothing else', async () => {
+  it('serves the page with a policy that allows its own files and nothing else', async () => {
     const response = await answerAppPage({ method: 'GET', url: appPageUrl }, read);
 
     expect(response.status).toBe(200);
@@ -20,6 +20,8 @@ describe('answerAppPage', () => {
     expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(response.headers.get('Content-Security-Policy')?.split('; ')).toEqual([
       "default-src 'none'",
+      "script-src 'self'",
+      "img-src 'self'",
       "style-src 'self'",
       "base-uri 'none'",
       "form-action 'none'",
@@ -65,5 +67,27 @@ describe('answerAppPage', () => {
     const response = await answerAppPage({ method: 'POST', url: appPageUrl }, read);
 
     expect(response.status).toBe(404);
+  });
+
+  it('serves its script and the mark', async () => {
+    const read = vi.fn(() => Promise.resolve('script'));
+    const response = await answerAppPage(new Request('plexara-desktop://app/page.js'), read);
+    expect(response.headers.get('Content-Type')).toBe('text/javascript; charset=utf-8');
+    expect(read).toHaveBeenCalledExactlyOnceWith('page.js');
+    const mark = await answerAppPage(new Request('plexara-desktop://app/mark.svg'), read);
+    expect(mark.headers.get('Content-Type')).toBe('image/svg+xml');
+    expect(read).toHaveBeenLastCalledWith('mark.svg');
+  });
+});
+
+describe('answerLogo', () => {
+  it('serves an image that can run and load nothing', async () => {
+    const response = answerLogo({ type: 'image/svg+xml', data: Buffer.from('<svg/>') });
+    expect(await response.text()).toBe('<svg/>');
+    expect(Object.fromEntries(response.headers)).toEqual({
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      'content-type': 'image/svg+xml',
+      'x-content-type-options': 'nosniff',
+    });
   });
 });

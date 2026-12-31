@@ -4,4 +4,9 @@ What changes for the people who use the app. The format is that of [Keep a Chang
 
 ## [Unreleased]
 
-Nothing to use yet. The project is set up, and the app opens a window.
+There is no release yet.
+
+### Added
+
+- A tab for each Plexara system, added with the link on its setup page. With one system there are no tabs.
+- Sign-in with your own browser. The app stays signed in and keeps the sign-in encrypted.

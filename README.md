@@ -30,7 +30,7 @@ Plexara Desktop shows the same portal your browser does. It adds what a browser 
 
 ## What it does
 
-- **A tab for each system,** across the top of the window. Rename them and put them in the order you want.
+- **A tab for each system,** across the top of the window. Rename them and put them in the order you want. With one system there are no tabs, only its name.
 - **Set up with a link.** Your organization gives you a link, and it adds the tab. There is no list of servers to search and no address to type.
 - **Signs in through your own browser,** so your password manager, passkeys and security keys work as they always do.
 - **Stays signed in,** for as long as your organization allows.
@@ -49,7 +49,7 @@ Plexara Desktop shows the same portal your browser does. It adds what a browser 
 
 To add another system, open that system's setup page and press **Set up the app** there.
 
-To rename, move or remove a tab, right-click it. Removing a tab signs you out of that system on this computer and deletes what the app stored for it.
+To rename, move or remove a tab, right-click it. With one system, click its name at the top of the window. Removing a tab signs you out of that system on this computer and deletes what the app stored for it.
 
 ## Signing in
 
@@ -97,7 +97,7 @@ The app always asks the person to confirm before it adds a system.
 
 ### Network
 
-The app connects to the Plexara systems a person has added, and to GitHub for updates. Pages of the portal load what they load in a browser. The app follows the operating system's proxy settings.
+The app connects to the Plexara systems a person has added, and to GitHub for updates. Each tab shows the logo that its system names, from the address it names. Pages of the portal load what they load in a browser. The app follows the operating system's proxy settings.
 
 ## How it works
 
@@ -169,7 +169,7 @@ The app sends no usage data, analytics or crash reports to anybody. It keeps on 
 
 ## Development
 
-The app is being built in the milestones of [issue #1](https://github.com/plexara/desktop/issues/1). So far it opens a window that says so, on all three systems, with the checks and packages around it.
+The app is being built in the milestones of [issue #1](https://github.com/plexara/desktop/issues/1). So far it adds systems from their link, signs in with the browser, stays signed in and shows each system in its tab. This needs the platform's side, so today it works only with the server in `test/stand-in/`.
 
 You need [Node.js](https://nodejs.org) 26. The exact version the builds use is in `.node-version`.
 
@@ -185,6 +185,8 @@ npm start
 | Command | What it does |
 |---|---|
 | `npm start` | Builds the app and runs it |
+| `npm run try` | The same, with two systems that stand in for Plexara, to add and sign in to |
+| `npm run try -- https://data.example.com` | The same, with a real system that has no support for the app yet |
 | `make verify` | The gate: every check below and more. It takes about a minute and needs Docker |
 | `make help` | Lists each check, to run one by itself, such as `make lint` |
 | `npm run format` | Formats the code |
@@ -209,7 +211,7 @@ sudo scripts/allow-sandbox.sh
 | Updates | electron-updater, from GitHub Releases |
 | Builds | GitHub Actions, on macOS, Windows and Linux |
 
-A Plexara system is not needed for development. The stand-in will answer the parts of the platform the app talks to, sign-in included. It comes with the second milestone.
+A Plexara system is not needed for development. The stand-in in `test/stand-in/` answers the parts of the platform the app talks to, sign-in included.
 
 [docs/architecture.md](docs/architecture.md) says how the code is arranged, and [docs/threat-model.md](docs/threat-model.md) what it defends against.
 

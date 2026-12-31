@@ -20,10 +20,11 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "start": "npm run build && electron .",
+    "try": "npm run build && esbuild scripts/try-sign-in.ts --bundle --platform=node --format=esm --external:electron --log-level=warning --outfile=build/try-sign-in.js && node scripts/try.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint --max-warnings 0 .",
-    "typecheck": "tsc -p . && tsc -p test",
+    "typecheck": "tsc -p . && tsc -p src/page && tsc -p test",
     "test": "vitest run --coverage",
     "test:app": "npm run build && playwright test --project=app",
     "package": "npm run build && electron-builder --publish never",
