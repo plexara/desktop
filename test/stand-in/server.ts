@@ -241,29 +241,63 @@ export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): 
   return standIn;
 }
 
+/** What the browser and the pages of a portal use of an answer. `location` and cookies are changed. */
+const passedOn = [
+  'accept-ranges',
+  'cache-control',
+  'content-disposition',
+  'content-encoding',
+  'content-language',
+  'content-length',
+  'content-range',
+  'content-security-policy',
+  'content-type',
+  'cross-origin-opener-policy',
+  'cross-origin-resource-policy',
+  'etag',
+  'last-modified',
+  'link',
+  'permissions-policy',
+  'referrer-policy',
+  'retry-after',
+  'vary',
+  'x-content-type-options',
+  'x-frame-options',
+  'x-matching-events',
+  'x-matching-events-capped',
+  'x-oldest-event',
+  'x-saved-events',
+];
+
 /** Passes a request on as if it came from a page of the real portal, and its answer back. */
 function passTo(origin: string, own: () => string): Handler {
   return (request, response) => {
-    const headers = { ...request.headers, host: new URL(origin).host };
-    for (const name of ['origin', 'referer'] as const) {
-      const value = headers[name];
-      if (value !== undefined) headers[name] = value.replace(own(), origin);
-    }
-    const passed = requestSecurely(origin + (request.url ?? '/'), {
+    const { origin: from, referer } = request.headers;
+    // The parts are apart, so that no path can name another host.
+    const { hostname, port, host } = new URL(origin);
+    const passed = requestSecurely({
+      hostname,
+      port,
+      path: request.url,
       method: request.method,
-      headers,
+      headers: {
+        ...request.headers,
+        host,
+        ...(from !== undefined && { origin: from.replace(own(), origin) }),
+        ...(referer !== undefined && { referer: referer.replace(own(), origin) }),
+      },
     });
     passed.once('response', (answer) => {
-      const { location, 'set-cookie': cookies, ...rest } = answer.headers;
-      delete rest['strict-transport-security'];
-      response.writeHead(answer.statusCode ?? 502, {
-        ...rest,
-        ...(location && { location: location.replace(origin, own()) }),
-        // The app reaches the stand-in without TLS, on this computer only.
-        ...(cookies && {
-          'set-cookie': cookies.map((it) => it.replace(/; *(secure|domain=[^;]*)/gi, '')),
-        }),
-      });
+      const { location, 'set-cookie': cookies } = answer.headers;
+      response.statusCode = answer.statusCode ?? 502;
+      for (const name of passedOn) {
+        const value = answer.headers[name];
+        if (value !== undefined) response.setHeader(name, value);
+      }
+      if (location !== undefined) response.setHeader('location', location.replace(origin, own()));
+      // The app reaches the stand-in without TLS, on this computer only.
+      const usable = cookies?.map((it) => it.replace(/; *(secure|domain=[^;]*)/gi, ''));
+      if (usable !== undefined) response.setHeader('set-cookie', usable);
       answer.pipe(response);
     });
     passed.once('error', () => {

@@ -69,9 +69,11 @@ test('a page does not choose what its second windows are like, or how many', asy
         hasFrame: window.getBounds().height > window.getContentBounds().height,
       })),
   );
+  // Windows makes no window wider than the screen.
+  const screenWidth = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().size.width);
+  const width = Math.min(1100, screenWidth);
   expect(windows).toHaveLength(10);
-  for (const window of windows)
-    expect(window).toEqual({ isFree: true, width: 1100, hasFrame: true });
+  for (const window of windows) expect(window).toEqual({ isFree: true, width, hasFrame: true });
 });
 
 test('a page cannot stop the app with dialogs', async ({ app, page, acme }) => {
@@ -193,7 +195,15 @@ test('a page that closes itself can be opened again', async ({ app, page, acme }
 test('the app ends when it is told to, also without a system', async ({ app, page }) => {
   await expect(page.getByRole('heading')).toHaveText('Add your first system');
   const ended = app.waitForEvent('close', { timeout: 5000 });
-  app.process().kill(); // as the end of the computer's session does
+  // As the end of the computer's session does. Windows has no such signal, and would end the
+  // process without telling it.
+  if (process.platform === 'win32')
+    await app.evaluate((electron) => {
+      setImmediate(() => {
+        electron.app.quit();
+      });
+    });
+  else app.process().kill();
   await ended;
 });
 
