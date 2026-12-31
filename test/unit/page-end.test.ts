@@ -1,7 +1,7 @@
 import type { WebContents } from 'electron';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { endPage, leavePage } from '../../src/main/page-end.ts';
+import { endPage, killPage, leavePage } from '../../src/main/page-end.ts';
 import { FakeContents } from './electron.ts';
 
 vi.mock('electron', () => import('./electron.ts'));
@@ -36,6 +36,46 @@ describe('endPage', () => {
     await ending;
     await vi.advanceTimersByTimeAsync(0);
     expect(page.close).toHaveBeenCalledOnce();
+  });
+});
+
+describe('killPage', () => {
+  function killOn(platform: string, id: number, kill = vi.fn()) {
+    vi.stubGlobal(
+      'process',
+      Object.create(process, { platform: { value: platform }, kill: { value: kill } }),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const { page, contents } = createPage();
+    page.getOSProcessId.mockReturnValue(id);
+    killPage(contents);
+    expect(page.isDestroyed()).toBe(true);
+    return { crash: page.forcefullyCrashRenderer, kill };
+  }
+
+  it.each(['darwin', 'linux'])('leaves no copy of the memory of a page on %s', (platform) => {
+    const { crash, kill } = killOn(platform, 4711);
+    expect(kill).toHaveBeenCalledExactlyOnceWith(4711, 'SIGKILL');
+    expect(crash).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['win32', 4711],
+    ['linux', 0],
+    ['darwin', -1],
+  ])('sends no signal on %s to %i', (platform, id) => {
+    const { crash, kill } = killOn(platform, id);
+    expect(kill).not.toHaveBeenCalled();
+    expect(crash).toHaveBeenCalledOnce();
+  });
+
+  it('closes a page whose process ended by itself', () => {
+    const kill = vi.fn(() => {
+      throw new Error('ESRCH');
+    });
+    expect(killOn('linux', 4711, kill).kill).toHaveBeenCalledOnce();
   });
 });
 

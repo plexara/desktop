@@ -6,6 +6,11 @@ import { vi } from 'vitest';
 
 type Item = MenuItemConstructorOptions;
 
+// A mistake in the code, as the mutation tests make them, must not end a real process.
+process.kill = () => {
+  throw new Error('a unit test sends no signal');
+};
+
 export class FakeContents extends EventEmitter {
   url = '';
   zoomLevel = 0;
@@ -21,6 +26,8 @@ export class FakeContents extends EventEmitter {
     if (this.#isDestroyed) throw new TypeError('Object has been destroyed');
   });
   readonly forcefullyCrashRenderer = vi.fn();
+  /** 0 as without a process, so that no test ends a real one. */
+  readonly getOSProcessId = vi.fn(() => 0);
   readonly executeJavaScript = vi.fn<(script: string) => Promise<unknown>>();
   /** Whether the page has work that it asks about before it ends. */
   isUnsaved = false;

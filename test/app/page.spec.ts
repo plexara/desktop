@@ -152,7 +152,10 @@ test('reloads a page that crashed', async ({ app, page, acme }) => {
   await addSystem(app, page, acme);
   await app.evaluate(({ webContents }) => {
     const contents = webContents.getAllWebContents().find((it) => it.getURL().startsWith('http'));
-    contents?.forcefullyCrashRenderer();
+    if (contents === undefined) throw new Error('the system has no page');
+    // A Linux that keeps the memory of what crashed can hold the process for longer than a test.
+    if (process.platform === 'linux') process.kill(contents.getOSProcessId(), 'SIGKILL');
+    else contents.forcefullyCrashRenderer();
   });
   await expect(page.getByRole('heading')).toHaveText('This page stopped working');
   await page.getByRole('button', { name: 'Reload' }).click();

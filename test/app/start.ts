@@ -120,17 +120,27 @@ export async function addSystem(
 export async function findWindow(app: ElectronApplication): Promise<Page> {
   let window: Page | undefined;
   await expect
-    .poll(() => (window = app.windows().find((page) => page.url().endsWith('/index.html'))))
-    .toBeDefined();
-  if (window === undefined) throw new Error('the app has no window');
-  return window;
+    .poll(() => (window = app.windows().find((page) => page.url().endsWith('/index.html'))), {
+      timeout: 15_000,
+    })
+    .toBeDefined()
+    .catch(() => undefined);
+  if (window !== undefined) return window;
+  const seen = app.windows().map((page) => page.url());
+  const real = await app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().map((it) => [it.getURL(), it.isLoading()]),
+  );
+  throw new Error(`the test sees ${JSON.stringify(seen)}, the app has ${JSON.stringify(real)}`);
 }
 
-/** The page of a system, which the app shows below the tabs. */
+/** The page of a system, which the app shows below the tabs. The first one can take a while. */
 export async function findPortal(app: ElectronApplication, system: StandIn): Promise<Page> {
   let portal: Page | undefined;
   await expect
-    .poll(() => (portal = app.windows().find((page) => page.url() === `${system.origin}/portal/`)))
+    .poll(
+      () => (portal = app.windows().find((page) => page.url() === `${system.origin}/portal/`)),
+      { timeout: 15_000 },
+    )
     .toBeDefined();
   if (portal === undefined) throw new Error('the system has no page');
   return portal;

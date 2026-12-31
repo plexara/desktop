@@ -8,8 +8,25 @@ const patience = 5000;
 /** Ends a page at once, whatever it does. */
 export function killPage(contents: WebContents): void {
   if (contents.isDestroyed()) return;
-  contents.forcefullyCrashRenderer(); // or a page that hangs goes on
+  stopProcess(contents); // or a page that hangs goes on
   contents.close();
+}
+
+/**
+ * `forcefullyCrashRenderer` crashes the process on macOS and Linux. The system may then write its
+ * memory to the disk, with what the page showed, and the page goes on to exist until that is done.
+ */
+function stopProcess(contents: WebContents): void {
+  const id = contents.getOSProcessId();
+  // Without a process it is 0, which stands for this one and all it started.
+  if (process.platform === 'win32' || id <= 0) contents.forcefullyCrashRenderer();
+  else {
+    try {
+      process.kill(id, 'SIGKILL');
+    } catch {
+      // it ended by itself
+    }
+  }
 }
 
 /**

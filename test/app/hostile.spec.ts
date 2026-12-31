@@ -35,6 +35,14 @@ const signInAgain = () => {
   });
 };
 
+function isRunning(id: number): boolean {
+  try {
+    return process.kill(id, 0); // asks, and sends nothing
+  } catch {
+    return false;
+  }
+}
+
 /** Answers each question about unsaved work, and counts them. */
 async function answerQuestions(app: ElectronApplication, answer: 'Leave' | 'Stay') {
   await app.evaluate(({ dialog }, place) => {
@@ -136,9 +144,17 @@ test('nothing of a system stays after the person signed out', async ({ app, page
     window.open('/portal/');
   });
   await expect.poll(() => app.windows().length).toBe(3);
+  const processes = await app.evaluate(({ webContents }) =>
+    webContents
+      .getAllWebContents()
+      .filter((it) => it.getURL().startsWith('http'))
+      .map((it) => it.getOSProcessId()),
+  );
+  expect(processes).toHaveLength(2);
   await portal.evaluate(signOut);
   await expect(page.getByRole('heading')).toHaveText('Sign in to ACME');
   await expect.poll(() => app.windows().filter((it) => it.url().startsWith('http'))).toEqual([]);
+  await expect.poll(() => processes.filter(isRunning)).toEqual([]);
 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openLink(app, await signInWithBrowser(app));
