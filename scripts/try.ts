@@ -5,29 +5,80 @@
  * deleted when it ends.
  */
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readlink, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
+import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { text } from 'node:stream/consumers';
+import { setTimeout as wait } from 'node:timers/promises';
 
 import { startStandIn } from '../test/stand-in/server.ts';
 import type { StandIn } from '../test/stand-in/server.ts';
 
 const electron = createRequire(import.meta.url)('electron') as unknown as string;
 const directory = await mkdtemp(join(tmpdir(), 'plexara-desktop-try-'));
-const start = (...links: string[]) =>
-  spawn(electron, ['.', `--user-data-dir=${directory}`, ...links], { stdio: 'ignore' });
+const isMac = process.platform === 'darwin';
+const bundle = electron.slice(0, electron.indexOf('.app/') + '.app'.length);
+const appArguments = [resolve('.'), `--user-data-dir=${directory}`];
 
+/**
+ * Starts a program of Electron in front of the others. On macOS that takes `open`: a program that a
+ * terminal starts itself stays behind, and cannot come to the front in the session of some terminals.
+ */
+function launch(...programArguments: string[]) {
+  return isMac
+    ? spawn('open', ['-n', '-a', bundle, '--args', ...programArguments], { stdio: 'inherit' })
+    : spawn(electron, programArguments, { stdio: 'ignore' });
+}
+
+/** Hands a link to the app that runs, as the browser does for an app that is installed. */
+function openLink(link: string): void {
+  if (isMac) spawn('open', ['-a', bundle, link], { stdio: 'inherit' });
+  else launch(...appArguments, link);
+}
+
+/** Starts the app, and gives its process. `open` ends at once, so the app's own lock names it. */
+async function startApp(): Promise<number> {
+  const started = launch(...appArguments);
+  if (!isMac && started.pid !== undefined) return started.pid;
+  for (let tries = 0; tries < 100; tries += 1) {
+    const lock = await readlink(join(directory, 'SingletonLock')).catch(() => '');
+    const pid = Number(/-(\d+)$/.exec(lock)?.[1]);
+    if (pid > 0) return pid;
+    await wait(200);
+  }
+  throw new Error('the app did not start');
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The window gives the cookies over a socket, never on the disk. On macOS and Linux only this person
+ * can open it. On Windows another one could take its place in the line, and would learn nothing.
+ */
 async function signIn(origin: string): Promise<string[]> {
-  const window = spawn(electron, ['build/try-sign-in.js', origin], {
-    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-  });
-  const [cookies] = (await Promise.race([
-    once(window, 'message'),
-    once(window, 'exit').then(() => Promise.reject(new Error('the sign-in window was closed'))),
-  ])) as [string[]];
-  return cookies;
+  const name = randomUUID();
+  const path =
+    process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(directory, name.slice(0, 8));
+  const server = createServer().listen(path);
+  await once(server, 'listening');
+  launch(resolve('build/try-sign-in.js'), `--user-data-dir=${join(directory, name)}`, origin, path);
+  const [socket] = (await once(server, 'connection')) as [Socket];
+  server.close();
+  // It ends with the program, so the link that follows cannot reach the wrong one.
+  const cookies = await text(socket).catch(() => '');
+  if (cookies === '') throw new Error('the sign-in window was closed');
+  return JSON.parse(cookies) as string[];
 }
 
 async function startReal(address: string, place: number): Promise<StandIn> {
@@ -47,12 +98,21 @@ async function run(): Promise<void> {
   );
   console.log('To add a system, open its setup page in your browser and press "Set up the app":');
   for (const [place, system] of systems.entries()) {
-    system.openLink = (link) => start(link);
+    system.openLink = openLink;
     console.log(`  ${system.origin}/portal/desktop  ${addresses[place] ?? ''}`);
   }
-  const app = start();
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => app.kill());
-  await once(app, 'exit');
+  // From the start, because the app is no child of this program and would stay.
+  const stopping = new AbortController();
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => {
+      stopping.abort();
+    });
+  }
+  const app = await startApp();
+  const stop = () => process.kill(app);
+  if (stopping.signal.aborted) stop();
+  else stopping.signal.addEventListener('abort', stop);
+  while (isRunning(app)) await wait(300);
 }
 
 try {

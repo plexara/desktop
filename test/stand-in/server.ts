@@ -76,6 +76,8 @@ export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): 
     const cookie = /(?:^|; )session=([\w-]+)/.exec(request.headers.cookie ?? '')?.[1] ?? '';
     return [...devices].find((device) => device.cookies.has(cookie));
   };
+  const findByCredential = (credential: string) =>
+    [...devices].find((it) => it.credential === credential || it.previous === credential);
 
   const routes: Record<string, Handler> = {
     'GET /api/v1/admin/public/branding': (_request, response) => {
@@ -105,7 +107,7 @@ export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): 
     },
     'GET /portal/': (request, response) => {
       if (findDevice(request)) {
-        sendPage(response, escape(name), `<h1>${escape(name)}</h1><p>Signed in as Ana</p>`);
+        sendPage(response, escape(name), describePortal(escape(name)));
       } else {
         response.writeHead(302, { Location: '/portal/auth/login' }).end();
       }
@@ -118,7 +120,10 @@ export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): 
     'GET /portal/auth/login': (_request, response) => {
       sendPage(response, 'Sign in', '<h1>The sign-in page of the browser</h1>');
     },
-    'GET /portal/auth/logout': (_request, response) => {
+    'GET /portal/auth/logout': (request, response) => {
+      // With a cookie that has ended, nobody is known here, and nobody is signed out.
+      const device = findDevice(request);
+      if (device !== undefined) devices.delete(device);
       response.writeHead(204).end();
     },
     'GET /portal/auth/desktop': (_request, response, url) => {
@@ -176,9 +181,7 @@ export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): 
     },
     'POST /portal/auth/desktop/renew': async (request, response) => {
       const { credential = '' } = await readJson(request);
-      const device = [...devices].find((candidate) =>
-        [candidate.credential, candidate.previous].includes(credential),
-      );
+      const device = findByCredential(credential);
       if (device === undefined) {
         sendJson(response, 401, {});
         return;
@@ -188,6 +191,16 @@ export async function startStandIn(name = 'ACME', port = 0, real?: RealPortal): 
       setTimeout(() => {
         issue(response, device);
       }, standIn.renewalTime);
+    },
+    'POST /portal/auth/desktop/end': async (request, response) => {
+      const { credential = '' } = await readJson(request);
+      const device = findByCredential(credential);
+      if (device === undefined) {
+        sendJson(response, 401, {});
+        return;
+      }
+      devices.delete(device);
+      response.writeHead(204).end();
     },
   };
 
@@ -269,6 +282,20 @@ const passedOn = [
   'x-saved-events',
 ];
 
+function passHead(answer: IncomingMessage, response: ServerResponse, origin: string, own: string) {
+  const { location, 'set-cookie': cookies } = answer.headers;
+  response.statusCode = answer.statusCode ?? 502;
+  for (const name of passedOn) {
+    const value = answer.headers[name];
+    if (value !== undefined) response.setHeader(name, value);
+  }
+  if (location !== undefined) response.setHeader('location', location.replace(origin, own));
+  // The app reaches the stand-in without TLS, on this computer only.
+  const usable = cookies?.map((it) => it.replace(/; *(secure|domain=[^;]*)/gi, ''));
+  if (usable !== undefined) response.setHeader('set-cookie', usable);
+  response.flushHeaders();
+}
+
 /** Passes a request on as if it came from a page of the real portal, and its answer back. */
 function passTo(origin: string, own: () => string): Handler {
   return (request, response) => {
@@ -288,16 +315,13 @@ function passTo(origin: string, own: () => string): Handler {
       },
     });
     passed.once('response', (answer) => {
-      const { location, 'set-cookie': cookies } = answer.headers;
-      response.statusCode = answer.statusCode ?? 502;
-      for (const name of passedOn) {
-        const value = answer.headers[name];
-        if (value !== undefined) response.setHeader(name, value);
+      try {
+        passHead(answer, response, origin, own());
+      } catch {
+        sendJson(response, 502, {}); // a status or a header that is not valid
+        answer.destroy();
+        return;
       }
-      if (location !== undefined) response.setHeader('location', location.replace(origin, own()));
-      // The app reaches the stand-in without TLS, on this computer only.
-      const usable = cookies?.map((it) => it.replace(/; *(secure|domain=[^;]*)/gi, ''));
-      if (usable !== undefined) response.setHeader('set-cookie', usable);
       answer.pipe(response);
     });
     passed.once('error', () => {
@@ -313,6 +337,29 @@ function passTo(origin: string, own: () => string): Handler {
 async function readJson(request: IncomingMessage): Promise<Record<string, string>> {
   if (request.headers['content-type'] !== 'application/json') throw new Error('not JSON');
   return JSON.parse(await text(request)) as Record<string, string>;
+}
+
+/** A page that uses what the app gives it, for a person who tries the app with the stand-in. */
+function describePortal(name: string): string {
+  return `<h1>${name}</h1><p>Signed in as Ana</p>
+    <p><button id="count">One more unread</button> <button id="clear">All read</button>
+    <button id="alert">Notify me</button></p><p id="opened"></p>
+    <script>
+      const app = window.plexaraDesktop;
+      let unread = 0;
+      const count = (next) => app?.setUnread((unread = next));
+      document.getElementById('count').onclick = () => count(unread + 1);
+      document.getElementById('clear').onclick = () => count(0);
+      document.getElementById('alert').onclick = () => app?.notify({
+        id: String(Date.now()),
+        title: 'Ana mentioned you',
+        body: 'In the report on last month',
+        path: '/portal/?item=' + unread,
+      });
+      app?.onOpen((path) => {
+        document.getElementById('opened').textContent = 'Opened ' + path;
+      });
+    </script>`;
 }
 
 function sendJson(response: ServerResponse, status: number, body: unknown): void {

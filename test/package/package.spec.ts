@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { FuseState, FuseV1Options, getCurrentFuseWire } from '@electron/fuses';
@@ -9,9 +9,26 @@ import { chromium, expect, test } from '@playwright/test';
 
 import { testArguments, withDataDirectory } from '../launch.ts';
 
-/** The app that `npm run package` left for this computer, before it goes into an installer. */
-function findPackagedApp(): string {
-  const arm = process.arch === 'arm64' ? '-arm64' : '';
+/**
+ * What the setup page of the platform links to, at the newest release
+ * (`ui/src/pages/desktop/downloads.ts` in txn2/mcp-data-platform). A change here breaks that page.
+ */
+const downloads: Partial<Record<NodeJS.Platform, string[]>> = {
+  darwin: ['mac-arm64.dmg', 'mac-x64.dmg'],
+  win32: ['win-x64.exe', 'win-arm64.exe'],
+  linux: [
+    'linux-x86_64.AppImage',
+    'linux-amd64.deb',
+    'linux-x86_64.rpm',
+    'linux-arm64.AppImage',
+    'linux-arm64.deb',
+    'linux-aarch64.rpm',
+  ],
+};
+
+/** The app that `npm run package` left, before it goes into an installer. */
+function findPackagedApp(architecture: string = process.arch): string {
+  const arm = architecture === 'arm64' ? '-arm64' : '';
   const paths: Partial<Record<NodeJS.Platform, string>> = {
     darwin: `mac${arm}/Plexara Desktop.app/Contents/MacOS/Plexara Desktop`,
     win32: `win${arm}-unpacked/Plexara Desktop.exe`,
@@ -22,24 +39,37 @@ function findPackagedApp(): string {
   return path;
 }
 
-test('has every fuse in the state the threat model names', async () => {
-  const wire = await getCurrentFuseWire(findPackagedApp());
-
-  const { version, ...fuses } = wire;
-  expect(version).toBe('1');
-  // A fuse that a new Electron version adds makes this fail, so that somebody decides on it.
-  expect(fuses).toEqual({
-    [FuseV1Options.RunAsNode]: FuseState.DISABLE,
-    [FuseV1Options.EnableCookieEncryption]: FuseState.ENABLE,
-    [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: FuseState.DISABLE,
-    [FuseV1Options.EnableNodeCliInspectArguments]: FuseState.DISABLE,
-    [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: FuseState.ENABLE,
-    [FuseV1Options.OnlyLoadAppFromAsar]: FuseState.ENABLE,
-    [FuseV1Options.LoadBrowserProcessSpecificV8Snapshot]: FuseState.DISABLE,
-    [FuseV1Options.GrantFileProtocolExtraPrivileges]: FuseState.DISABLE,
-    [FuseV1Options.WasmTrapHandlers]: FuseState.ENABLE,
-  });
+test('has the names that the setup page links to, for every kind of computer', async () => {
+  const names = (downloads[process.platform] ?? []).map((name) => `plexara-desktop-${name}`);
+  expect(names).not.toEqual([]);
+  expect(names.filter((name) => !existsSync(join('release', name)))).toEqual([]);
+  const { mtimeMs: built } = await stat('dist/main.js');
+  for (const name of names) {
+    const { mtimeMs: packaged } = await stat(join('release', name));
+    expect(packaged, `${name} is from an older build`).toBeGreaterThan(built);
+  }
 });
+
+for (const architecture of ['x64', 'arm64']) {
+  test(`has every fuse in the state the threat model names, on ${architecture}`, async () => {
+    const wire = await getCurrentFuseWire(findPackagedApp(architecture));
+
+    const { version, ...fuses } = wire;
+    expect(version).toBe('1');
+    // A fuse that a new Electron version adds makes this fail, so that somebody decides on it.
+    expect(fuses).toEqual({
+      [FuseV1Options.RunAsNode]: FuseState.DISABLE,
+      [FuseV1Options.EnableCookieEncryption]: FuseState.ENABLE,
+      [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: FuseState.DISABLE,
+      [FuseV1Options.EnableNodeCliInspectArguments]: FuseState.DISABLE,
+      [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: FuseState.ENABLE,
+      [FuseV1Options.OnlyLoadAppFromAsar]: FuseState.ENABLE,
+      [FuseV1Options.LoadBrowserProcessSpecificV8Snapshot]: FuseState.DISABLE,
+      [FuseV1Options.GrantFileProtocolExtraPrivileges]: FuseState.DISABLE,
+      [FuseV1Options.WasmTrapHandlers]: FuseState.ENABLE,
+    });
+  });
+}
 
 test('says that it opens the links, and has its own icon', async () => {
   test.skip(process.platform !== 'darwin', 'elsewhere the installer or the app itself says it');

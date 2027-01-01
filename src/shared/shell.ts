@@ -13,6 +13,12 @@ export interface TabView {
   logo: string;
   isActive: boolean;
   isRenaming: boolean;
+  unread: number;
+}
+
+/** A number that is short enough for a tab. */
+export function sayCount(count: number): string {
+  return count > 99 ? '99+' : String(count);
 }
 
 export type Problem =

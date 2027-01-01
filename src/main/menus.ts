@@ -1,19 +1,22 @@
 import { app, clipboard, Menu } from 'electron';
 import type { ContextMenuParams, MenuItemConstructorOptions, WebContents } from 'electron';
 
+import type { TabView } from '../shared/shell.ts';
+import { sayCount } from '../shared/shell.ts';
+import { setStartsAtLogin, startsAtLogin } from './login-item.ts';
 import type { Shell } from './shell.ts';
-import type { System } from './systems.ts';
 
 type Tabs = Pick<Shell, 'activeContents' | 'reload' | 'selectNext' | 'selectPlace'>;
 
-export function setAppMenu(shell: Tabs): void {
+/** `onLoginItem` is called when the person changed whether the app starts at login. */
+export function setAppMenu(shell: Tabs, onLoginItem: () => void): void {
   const zoom = (step: number) => {
     const contents = shell.activeContents;
     if (contents !== undefined) contents.zoomLevel = step === 0 ? 0 : contents.zoomLevel + step;
   };
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+      ...(process.platform === 'darwin' ? [describeMacMenu(onLoginItem)] : []),
       { role: 'fileMenu' },
       { role: 'editMenu' },
       {
@@ -79,6 +82,45 @@ export function setAppMenu(shell: Tabs): void {
   );
 }
 
+/** The usual menu of an app on macOS, with one item more. */
+function describeMacMenu(onLoginItem: () => void): MenuItemConstructorOptions {
+  return {
+    label: app.name,
+    submenu: [
+      { role: 'about' },
+      { type: 'separator' },
+      describeLoginItem(onLoginItem),
+      { type: 'separator' },
+      { role: 'services' },
+      { type: 'separator' },
+      { role: 'hide' },
+      { role: 'hideOthers' },
+      { role: 'unhide' },
+      { type: 'separator' },
+      { role: 'quit' },
+    ],
+  };
+}
+
+/** For the menus of Windows and Linux, where the window has no menu bar. */
+export function describeAppItems(onLoginItem: () => void): MenuItemConstructorOptions[] {
+  return [describeLoginItem(onLoginItem), { type: 'separator' }, { role: 'quit' }];
+}
+
+/** A build that is not installed leaves the computer alone. */
+function describeLoginItem(onLoginItem: () => void): MenuItemConstructorOptions {
+  return {
+    label: 'Start at Login',
+    type: 'checkbox',
+    enabled: app.isPackaged,
+    checked: app.isPackaged && startsAtLogin(),
+    click: ({ checked }) => {
+      setStartsAtLogin(checked);
+      onLoginItem();
+    },
+  };
+}
+
 export interface TabMenu {
   isFirst: boolean;
   isLast: boolean;
@@ -88,6 +130,7 @@ export interface TabMenu {
   move: (step: 1 | -1) => void;
   signOut: () => void;
   remove: () => void;
+  onLoginItem: () => void;
 }
 
 export function showTabMenu(tab: TabMenu): void {
@@ -114,16 +157,21 @@ export function showTabMenu(tab: TabMenu): void {
     { type: 'separator' },
     { label: 'Sign Out', enabled: tab.isSignedIn, click: tab.signOut },
     { label: 'Remove…', click: tab.remove },
+    // Not every desktop there shows an icon beside the clock, which has these too.
+    ...(process.platform === 'linux'
+      ? [{ type: 'separator' as const }, ...describeAppItems(tab.onLoginItem)]
+      : []),
   ]).popup();
 }
 
-/** The systems whose tabs do not fit. */
-export function showMoreMenu(systems: readonly System[], select: (id: string) => void): void {
+/** The tabs that do not fit. */
+export function showMoreMenu(tabs: readonly TabView[], select: (id: string) => void): void {
   Menu.buildFromTemplate(
-    systems.map((system) => ({
-      label: system.name,
+    tabs.map(({ id, name, unread }) => ({
+      // One `&` marks the letter after it.
+      label: name.replaceAll('&', '&&') + (unread === 0 ? '' : ` (${sayCount(unread)})`),
       click: () => {
-        select(system.id);
+        select(id);
       },
     })),
   ).popup();

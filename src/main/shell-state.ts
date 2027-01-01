@@ -15,6 +15,7 @@ export interface ShellFacts {
   platform: string;
   systems: readonly System[];
   phases: ReadonlyMap<string, Phase>;
+  unread: ReadonlyMap<string, number>;
   /** The addresses of the logos that were found. */
   logos: ReadonlyMap<string, string>;
   activeId: string | undefined;
@@ -39,6 +40,7 @@ export function describeShell(facts: ShellFacts): ShellState {
     logo: facts.logos.get(system.id) ?? 'mark.svg',
     isActive: facts.offer === undefined && system.id === facts.activeId,
     isRenaming: system.id === facts.renamingId,
+    unread: facts.unread.get(system.id) ?? 0,
   }));
   const count = tabs.length + (facts.offer === undefined ? 0 : 1);
   const bar = count > 1 ? 'tabs' : 'title';

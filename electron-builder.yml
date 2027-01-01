@@ -1,7 +1,9 @@
 # Packages are not signed yet. Signing and updates come with the first release.
 appId: io.plexara.desktop
 productName: Plexara Desktop
-artifactName: plexara-desktop-${version}-${os}-${arch}.${ext}
+# Without the version, because the setup page of the platform links to the newest release by these
+# names. test/package holds the list.
+artifactName: plexara-desktop-${os}-${arch}.${ext}
 directories:
   output: release
 files:
@@ -30,19 +32,22 @@ mac:
   icon: assets/icon-mac.png
   category: public.app-category.business
   target:
-    - dmg
+    - { target: dmg, arch: [arm64, x64] }
   identity: '-' # ad hoc: Apple silicon does not run an app without any signature
   hardenedRuntime: false # an ad hoc signature cannot load Electron's framework with it
 
 win:
   icon: assets/icon.png
   target:
-    - nsis
+    - { target: nsis, arch: [x64, arm64] }
+
+nsis:
+  buildUniversalInstaller: false # one for each architecture, half the size
 
 linux:
   icon: assets/icon.png
   category: Office
   target:
-    - AppImage
-    - deb
-    - rpm
+    - { target: AppImage, arch: [x64, arm64] }
+    - { target: deb, arch: [x64, arm64] }
+    - { target: rpm, arch: [x64, arm64] }

@@ -11,13 +11,31 @@ process.kill = () => {
   throw new Error('a unit test sends no signal');
 };
 
+interface Frame {
+  url: string;
+  origin: string;
+}
+
+/** The messages of one page. */
+class FakeIpc extends EventEmitter {
+  readonly #answers = new Map<string, (event: object, value: unknown) => unknown>();
+  readonly handle = (channel: string, answer: (event: object, value: unknown) => unknown) => {
+    this.#answers.set(channel, answer);
+  };
+  readonly ask = (channel: string, event: object, value?: unknown) =>
+    Promise.resolve(this.#answers.get(channel)?.(event, value));
+}
+
 export class FakeContents extends EventEmitter {
   url = '';
   zoomLevel = 0;
-  readonly mainFrame = { url: 'plexara-desktop://app/index.html' };
+  readonly mainFrame: Frame = { url: 'plexara-desktop://app/index.html', origin: 'null' };
+  readonly ipc = new FakeIpc();
+  readonly getURL = () => this.url;
   readonly loadURL = vi.fn((url: string) => {
     if (this.#isDestroyed) throw new TypeError('Object has been destroyed');
     this.url = url;
+    Object.assign(this.mainFrame, { url, origin: new URL(url).origin });
     this.emit('did-navigate', {}, url, 200);
     return Promise.resolve();
   });
@@ -48,6 +66,13 @@ export class FakeContents extends EventEmitter {
   readonly send = vi.fn<(channel: string, message: unknown) => void>();
   readonly replaceMisspelling = vi.fn();
   readonly setWindowOpenHandler = vi.fn();
+  /** What the preload in the page sends, from its top frame when no other is named. */
+  say(channel: string, value?: unknown, senderFrame: Frame | null = this.mainFrame): void {
+    this.ipc.emit(channel, { senderFrame }, value);
+  }
+  ask(channel: string, senderFrame: Frame | null = this.mainFrame): Promise<unknown> {
+    return this.ipc.ask(channel, { senderFrame });
+  }
 }
 
 export class WebContentsView {
@@ -73,13 +98,18 @@ export class BrowserWindow extends EventEmitter {
   static readonly all: BrowserWindow[] = [];
   static focused: BrowserWindow | null = null;
   static readonly getFocusedWindow = () => BrowserWindow.focused;
+  static readonly getAllWindows = () => BrowserWindow.all;
   readonly webContents: FakeContents;
   readonly children = new Set<WebContentsView>();
   readonly options: Record<string, unknown>;
   size = { x: 0, y: 0, width: 1000, height: 700 };
   minimized = false;
   readonly contentView = {
-    addChildView: (view: WebContentsView) => this.children.add(view),
+    addChildView: (view: WebContentsView) => {
+      // As on Windows and Linux, where the native view goes with its page.
+      if (view.webContents.isDestroyed()) throw new Error('a destroyed child view');
+      this.children.add(view);
+    },
     removeChildView: (view: WebContentsView) => this.children.delete(view),
     getBounds: () => this.size,
   };
@@ -89,6 +119,7 @@ export class BrowserWindow extends EventEmitter {
   readonly maximize = vi.fn();
   readonly setTitleBarOverlay = vi.fn();
   readonly setWindowButtonPosition = vi.fn();
+  readonly setOverlayIcon = vi.fn();
   readonly setTitle = vi.fn();
   readonly isMinimized = () => this.minimized;
   readonly isMaximized = () => false;
@@ -125,8 +156,60 @@ export function choose(items: Item[], label: string): void {
   const all = items.flatMap((item) => [item, ...((item.submenu ?? []) as Item[])]);
   const item = all.find((candidate) => candidate.label === label);
   if (item?.click === undefined || item.enabled === false) throw new Error(`no ${label} to choose`);
-  (item.click as () => void)();
+  (item.click as (item: object) => void)({ checked: item.checked !== true });
 }
+
+export class Notification extends EventEmitter {
+  static readonly all: Notification[] = [];
+  static readonly isSupported = vi.fn(() => true);
+  readonly options: Record<string, unknown>;
+  readonly show = vi.fn();
+  readonly close = vi.fn();
+
+  constructor(options: Record<string, unknown>) {
+    super();
+    this.options = options;
+    Notification.all.push(this);
+  }
+}
+
+export class Tray extends EventEmitter {
+  static readonly all: Tray[] = [];
+  readonly icon: unknown;
+  menu: Item[] = [];
+  readonly setToolTip = vi.fn<(text: string) => void>();
+  readonly setContextMenu = ({ items }: { items: Item[] }) => {
+    this.menu = items;
+  };
+
+  constructor(icon: unknown) {
+    super();
+    this.icon = icon;
+    Tray.all.push(this);
+  }
+}
+
+export class FakeImage {
+  readonly name: string;
+  readonly representations: object[] = [];
+
+  constructor(name: string) {
+    this.name = name;
+  }
+  resize({ width, height }: { width: number; height: number }) {
+    return { toPNG: () => `${this.name} ${String(width)}x${String(height)}` };
+  }
+  addRepresentation(representation: object) {
+    this.representations.push(representation);
+  }
+}
+export const nativeImage = {
+  createEmpty: () => new FakeImage(''),
+  createFromPath: (path: string) => new FakeImage(path),
+  createFromBitmap: vi.fn<(pixels: Buffer, options: object) => FakeImage>(
+    () => new FakeImage('bitmap'),
+  ),
+};
 
 export class FakeSession extends EventEmitter {
   readonly fetch = vi.fn((address: string, init: RequestInit) => fetch(address, init));
@@ -136,6 +219,7 @@ export class FakeSession extends EventEmitter {
   readonly setPermissionCheckHandler = vi.fn();
   readonly setDevicePermissionHandler = vi.fn();
   readonly setSpellCheckerEnabled = vi.fn();
+  readonly registerPreloadScript = vi.fn();
   readonly protocol = {
     unhandle: vi.fn(),
     handle: vi.fn<(scheme: string, answer: (request: { url: string }) => Response) => void>(),
@@ -150,7 +234,20 @@ export const session = {
   },
 };
 
-export const app = { name: 'Plexara Desktop', isPackaged: false };
+export const app = Object.assign(new EventEmitter(), {
+  name: 'Plexara Desktop',
+  quit: vi.fn(),
+  isPackaged: false,
+  setBadgeCount: vi.fn(),
+  /** Where the settings of the person are, on Linux. */
+  appData: '',
+  getPath: () => app.appData,
+  opensAtLogin: false,
+  getLoginItemSettings: () => ({ openAtLogin: app.opensAtLogin }),
+  setLoginItemSettings: vi.fn(({ openAtLogin }: { openAtLogin: boolean }) => {
+    app.opensAtLogin = openAtLogin;
+  }),
+});
 export const net = {
   /** A unit test reaches the stand-in, and nothing beyond this computer. */
   fetch: vi.fn((address: string, init: RequestInit) =>
@@ -181,10 +278,14 @@ export function resetElectron(): void {
   WebContentsView.all.length = 0;
   BrowserWindow.all.length = 0;
   BrowserWindow.focused = null;
+  Notification.all.length = 0;
+  Tray.all.length = 0;
   menus.app = [];
   menus.shown = [];
   sessions.clear();
+  app.removeAllListeners();
   app.isPackaged = false;
+  app.opensAtLogin = false;
   nativeTheme.shouldUseDarkColors = false;
   nativeTheme.removeAllListeners();
   ipcMain.removeAllListeners();

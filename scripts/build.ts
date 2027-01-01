@@ -16,19 +16,22 @@ await Promise.all([
     target: 'node24', // the Node.js inside Electron, not the one that runs this script
     external: ['electron'],
   }),
-  build({
-    ...shared,
-    entryPoints: ['src/page/preload.ts'],
-    outfile: 'dist/preload.cjs',
-    format: 'cjs', // a sandboxed preload cannot be a module
-    external: ['electron'],
-  }),
+  ...['preload', 'portal-preload'].map((name) =>
+    build({
+      ...shared,
+      entryPoints: [`src/page/${name}.ts`],
+      outfile: `dist/${name}.cjs`,
+      format: 'cjs', // a sandboxed preload cannot be a module
+      external: ['electron'],
+    }),
+  ),
   build({
     ...shared,
     entryPoints: ['src/page/page.ts'],
     outfile: 'dist/page/page.js',
     format: 'iife',
   }),
+  cp('assets/icon.png', 'dist/icon.png'), // for the icon beside the clock
   cp('assets/plexara-mark.svg', 'dist/page/mark.svg'),
   ...['index.html', 'style.css'].map((name) => cp(`src/page/${name}`, `dist/page/${name}`)),
 ]);

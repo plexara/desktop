@@ -13,8 +13,8 @@ export function killPage(contents: WebContents): void {
 }
 
 /**
- * `forcefullyCrashRenderer` crashes the process on macOS and Linux. The system may then write its
- * memory to the disk, with what the page showed, and the page goes on to exist until that is done.
+ * `forcefullyCrashRenderer` can crash the process, as it does on Linux. The system may then write
+ * its memory to the disk, with what the page showed. Windows has no signals.
  */
 function stopProcess(contents: WebContents): void {
   const id = contents.getOSProcessId();
@@ -23,8 +23,9 @@ function stopProcess(contents: WebContents): void {
   else {
     try {
       process.kill(id, 'SIGKILL');
-    } catch {
-      // it ended by itself
+    } catch (error) {
+      const hasEnded = (error as NodeJS.ErrnoException).code === 'ESRCH';
+      if (!hasEnded) contents.forcefullyCrashRenderer();
     }
   }
 }

@@ -12,6 +12,7 @@ beforeEach(() => {
 /** The beginning of a PNG, which holds its size. */
 function png(width: number, height: number): Buffer {
   const data = Buffer.alloc(24);
+  data.write('\x89PNG\r\n\x1a\n\0\0\0\rIHDR', 'latin1');
   data.writeUInt32BE(width, 16);
   data.writeUInt32BE(height, 20);
   return data;
@@ -71,6 +72,8 @@ describe('drawLogo', () => {
     ['something after it', `${answerWith(png(9, 9))}"`],
     ['no image', 'data:image/png;base64,'],
     ['less than a size', answerWith(png(9, 9).subarray(0, 23))],
+    ['a GIF', answerWith(Buffer.concat([Buffer.from('GIF89a'), png(9, 9).subarray(6)]))],
+    ['a PNG that begins with something else', answerWith(Buffer.from(png(9, 9)).fill('x', 12, 16))],
     ['a wide image', answerWith(png(193, 1))],
     ['a high image', answerWith(png(1, 193))],
     ['too much', `data:image/png;base64,${'a'.repeat(2_000_001)}`],

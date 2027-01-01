@@ -1,3 +1,5 @@
+import { cleanText, isVisible } from './text.ts';
+
 /** A `plexara://` link that was read. Anybody can open one, so nothing in it is trusted. */
 export type Link =
   | { kind: 'connect'; origin: string; name: string }
@@ -6,12 +8,6 @@ export type Link =
 const maxLinkLength = 2048;
 const maxNameLength = 60;
 const token = /^[\w.~-]{1,512}$/;
-
-/** What a name must not hold: control characters, and those that reverse the text after them. */
-const unsafeInName = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
-
-/** What can be seen. A name of joiners and other marks without a letter looks like no name. */
-const visible = /[^\p{Default_Ignorable_Code_Point}\p{Cf}\p{M}\s\u2800]/u;
 
 export function readLink(text: string, allowLoopback: boolean): Link | undefined {
   if (text.length > maxLinkLength) return undefined;
@@ -27,9 +23,8 @@ export function readLink(text: string, allowLoopback: boolean): Link | undefined
 
 /** Makes a name safe to show, or gives the host when nothing of it is left. */
 export function readName(name: string | null, origin: string): string {
-  const clean = (name ?? '').replace(unsafeInName, ' ').replace(/\s+/g, ' ').trim();
-  const short = Array.from(clean).slice(0, maxNameLength).join('').trim();
-  return visible.test(short) ? short : new URL(origin).host;
+  const clean = cleanText(name ?? '', maxNameLength);
+  return isVisible(clean) ? clean : new URL(origin).host;
 }
 
 /** The origin of an address that is `https` and nothing more. */

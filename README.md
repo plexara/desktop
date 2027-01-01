@@ -3,7 +3,7 @@
 The desktop app for [Plexara](https://plexara.io), for macOS, Windows and Linux. It keeps each Plexara system you use in its own tab of one window, apart from your browser, and tells you when something needs you.
 
 > [!IMPORTANT]
-> **Status: in development. There is no release to download yet.** This document describes what version 1.0 will do. It also depends on support in the Plexara platform that is tracked in [txn2/mcp-data-platform#3720](https://github.com/txn2/mcp-data-platform/issues/3720).
+> **Status: in development. There is no release to download yet.** This document describes what version 1.0 will do.
 
 ## Contents
 
@@ -59,6 +59,12 @@ Your organization decides how long you stay signed in. If your computer is lost,
 
 ## Notifications
 
+The app goes on when you close its window, so that it can count and notify. To bring the window back, click the app's icon in the Dock on macOS, or beside the clock on Windows and Linux. On Windows and Linux, the menu of that icon has **Quit**. Until you add a system there, the app ends with its window.
+
+To have the app start when you sign in to your computer, choose **Start at Login**: on macOS in the menu **Plexara Desktop**, elsewhere in the menu of the icon beside the clock.
+
+Some Linux desktops show no such icon. There the menu of a tab has both, and starting the app again brings the window back.
+
 Notifications use your operating system's own settings, including Do Not Disturb and Focus. What you are notified about is chosen in Plexara, in your settings for each system.
 
 If none appear, check that notifications are allowed for Plexara Desktop:
@@ -73,7 +79,7 @@ If none appear, check that notifications are allowed for Plexara Desktop:
 
 ### Requirements
 
-- A Plexara platform version with desktop app support ([#3720](https://github.com/txn2/mcp-data-platform/issues/3720)). The app says so when a system is too old for it.
+- A Plexara platform of version 1.202.0 or later, with `portal.desktop.enabled` set ([how](https://mcp-data-platform.txn2.com/server/desktop-app/)). The app says so when a system is too old for it.
 - The portal served over HTTPS with a certificate the computer trusts.
 - Browser sign-in through an OpenID Connect provider, such as Keycloak.
 
@@ -145,7 +151,7 @@ Another program that caught the `plexara://auth` link could not use it: the code
 
 ### The page and the app
 
-A portal page gets one small interface, `window.plexaraDesktop`. With it the page can set its unread count, show a notification, and ask for sign-in. It cannot read files, run programs or learn about other systems. The interface and the links are a versioned contract with the platform, described in [#3720](https://github.com/txn2/mcp-data-platform/issues/3720).
+A portal page gets one small interface, `window.plexaraDesktop`. With it the page can set its unread count, show a notification and learn that it was clicked, and ask for a new session or a sign-in. It cannot read files, run programs or learn about other systems. The interface and the links are a versioned contract with the platform, described in [#3720](https://github.com/txn2/mcp-data-platform/issues/3720).
 
 ## Security
 
@@ -153,6 +159,7 @@ The app shows web pages from systems it does not control, so it treats them as u
 
 - Pages run in Chromium's sandbox, without Node.js and with context isolation.
 - The interface above is given only to the portal's own top-level page, at the exact address that was added. Embedded content, such as a report somebody made, does not get it.
+- A notification always begins with the name of the system it came from, and a click opens a page of that system only.
 - A tab stays on its own system. Links to other places open in your browser, and only web and mail addresses are opened.
 - Only HTTPS is accepted, and there is no way to ignore a certificate error.
 - Permissions such as camera, microphone and location are refused unless the app has a use for them.
@@ -169,7 +176,7 @@ The app sends no usage data, analytics or crash reports to anybody. It keeps on 
 
 ## Development
 
-The app is being built in the milestones of [issue #1](https://github.com/plexara/desktop/issues/1). So far it adds systems from their link, signs in with the browser, stays signed in and shows each system in its tab. This needs the platform's side, so today it works only with the server in `test/stand-in/`.
+The app is being built in the milestones of [issue #1](https://github.com/plexara/desktop/issues/1). So far it adds systems from their link, signs in with the browser, stays signed in, shows each system in its tab, counts what is unread and shows notifications.
 
 You need [Node.js](https://nodejs.org) 26. The exact version the builds use is in `.node-version`.
 
@@ -180,19 +187,19 @@ make setup
 npm start
 ```
 
-`make setup` installs the dependencies and a hook that runs `make verify` before each push. The first start downloads Electron.
+`make setup` installs the dependencies, Electron, and a hook that runs `make verify` before each push.
 
 | Command | What it does |
 |---|---|
 | `npm start` | Builds the app and runs it |
 | `npm run try` | The same, with two systems that stand in for Plexara, to add and sign in to |
 | `npm run try -- https://data.example.com` | The same, with a real system that has no support for the app yet |
-| `make verify` | The gate: every check below and more. It takes about a minute and needs Docker |
+| `make verify` | The gate: every check below and more. It takes two to four minutes, opens windows and needs Docker |
 | `make help` | Lists each check, to run one by itself, such as `make lint` |
 | `npm run format` | Formats the code |
 | `npm test` | Unit tests, with coverage |
 | `npm run test:app` | Builds the app and tests it while it runs |
-| `npm run package` | Makes unsigned packages for your computer in `release/` |
+| `npm run package` | Makes unsigned packages for your operating system in `release/`, for Intel and Arm |
 | `npm run test:package` | Tests the app that `npm run package` made |
 
 On Linux, building the `.rpm` needs `rpmbuild`, from the package `rpm` or `rpm-build`. Ubuntu 23.10 and later stop Electron's sandbox when it runs from this folder. Allow it once, and do not turn the sandbox off:
@@ -213,7 +220,7 @@ sudo scripts/allow-sandbox.sh
 
 A Plexara system is not needed for development. The stand-in in `test/stand-in/` answers the parts of the platform the app talks to, sign-in included.
 
-[docs/architecture.md](docs/architecture.md) says how the code is arranged, and [docs/threat-model.md](docs/threat-model.md) what it defends against.
+[docs/architecture.md](docs/architecture.md) says how the code is arranged, [docs/threat-model.md](docs/threat-model.md) what it defends against, and [docs/memory.md](docs/memory.md) how much memory it needs.
 
 ## Releases and updates
 
@@ -224,6 +231,8 @@ Releases will be published on [GitHub Releases](https://github.com/plexara/deskt
 | macOS, Apple silicon and Intel | `.dmg`, signed and notarized |
 | Windows, x64 and Arm | installer, signed |
 | Linux, x64 and Arm | AppImage, `.deb`, `.rpm` |
+
+The name of a file has no version, for example `plexara-desktop-mac-arm64.dmg`, so that a setup page can link to the newest one.
 
 Electron publishes a new major version every eight weeks and supports the latest three. The app stays on a supported one, so security fixes in Chromium reach people soon after they are out.
 
