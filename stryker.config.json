@@ -4,11 +4,13 @@
   "mutate": [
     "src/{main,shared}/**/*.{ts,mts,cts}",
     "!src/main/main.ts",
-    "src/page/portal-preload.ts"
+    "src/page/portal-preload.ts",
+    "scripts/release-signature.ts"
   ],
   "ignorePatterns": [
     "*",
     "!src/**",
+    "!scripts/release-signature.ts",
     "!test/**",
     "!assets/**",
     "!package.json",

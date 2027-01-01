@@ -7,3 +7,4 @@ test-results/
 .DS_Store
 .claude/settings.local.json
 .claude/.last-verify-passed
+*.pem

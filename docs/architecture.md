@@ -24,6 +24,7 @@ The app contains no copy of the portal. Each view loads it from its own system.
 | `src/main/alerts.ts` | The notifications of one system |
 | `src/main/badge.ts`, `src/main/tray.ts` | The count on the icon of the app, and the icon beside the clock |
 | `src/main/login-item.ts` | Whether the app starts at login |
+| `src/main/find-updates.ts`, `src/main/updates.ts`, `src/main/release-key.ts` | Whether this package gets updates, how it does, and the key that they have to be signed with |
 | `src/main/shell-state.ts`, `src/main/actions.ts` | What the main process tells the app's own page, and what it takes from it |
 | `src/main/links.ts`, `src/main/external.ts` | Read the addresses that come in and go out |
 | `src/main/text.ts` | Makes a text from outside safe to show |
@@ -44,6 +45,8 @@ The app contains no copy of the portal. Each view loads it from its own system.
 | `scripts/try.ts`, `scripts/try-sign-in.ts` | `npm run try`: the app with stand-ins, or with a stand-in before a real portal |
 | `scripts/memory.ts` | Measures the memory for [memory.md](memory.md) |
 | `electron-builder.yml` | Packages and fuses |
+| `scripts/package-release.ts`, `scripts/sign-release.ts` | What a release has on top: signed packages, and the signature that the updater wants |
+| `scripts/check-electron.ts` | Whether Electron still supports the version the app has |
 | `test/unit/` | Vitest, without Electron |
 | `test/stand-in/` | A server that stands in for a Plexara, with the contract of the platform |
 | `test/app/` | Playwright, with the built app running |
@@ -72,6 +75,10 @@ The app contains no copy of the portal. Each view loads it from its own system.
 **The cookie is renewed ahead of time.** It lasts 15 minutes, and the app gets a new one every ten and when the computer wakes up. When the portal asks for its sign-in page all the same, the app stops that, renews, and opens the page again. Only a refusal shows the sign-in screen, and only the person opens the browser. `renewSession` and `signIn` of the page go the same way.
 
 **A sign-out names the computer.** The app sends its credential to `/portal/auth/desktop/end`, which works also when the cookie has ended. Only 204 says so. After any other answer, as from a system that is busy or a server on the way, the app signs out with the cookie at `/portal/auth/logout`.
+
+**An update is checked three times.** `electron-updater` reads `latest*.yml` from the newest release. `updates.ts` takes it only with the signature of the release key, so that this holds on Linux too, where a package has no signature that the updater knows. Then the updater compares the checksum of the file, and macOS and Windows the signature of the package. Only a package of a release has the file `app-update.yml`. Every other build leaves itself alone.
+
+**An update never cuts anything off.** It is installed after the app has ended in order: pages with unsaved work asked, and the sign-ins are stored. Where that takes an administrator's password, as for `.deb` and `.rpm`, it waits until the person chooses **Restart to Update**.
 
 **The main process is one bundle.** Libraries are built into `dist/main.js`, so a package contains no `node_modules`, and what it contains can be read in one place. Everything in `package.json` is therefore a development dependency.
 

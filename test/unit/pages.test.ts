@@ -5,7 +5,13 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { confineEverything } from '../../src/main/confine.ts';
 import { WholeFile } from '../../src/main/file.ts';
-import { setAppMenu, showEditMenu, showMoreMenu, showTabMenu } from '../../src/main/menus.ts';
+import {
+  describeLoginItem,
+  setAppMenu,
+  showEditMenu,
+  showMoreMenu,
+  showTabMenu,
+} from '../../src/main/menus.ts';
 import { Shell } from '../../src/main/shell.ts';
 import { Systems } from '../../src/main/systems.ts';
 import { Vault } from '../../src/main/vault.ts';
@@ -37,7 +43,7 @@ async function openPage() {
     placeFile: new WholeFile(`${path}window.json`),
     drawLogo: () => Promise.resolve(undefined),
     showCount: () => undefined,
-    onLoginItem: () => undefined,
+    ownItems: () => [],
   });
   await shell.show();
   const contents = electron.WebContentsView.all[0]?.webContents;
@@ -234,7 +240,7 @@ describe('a second window', () => {
     open(contents, 'https://data.example.com/portal/a').createWindow?.({});
     const second = BrowserWindow.all.at(-1);
     BrowserWindow.focused = second ?? null;
-    setAppMenu(shell, () => undefined);
+    setAppMenu(shell, () => []);
     choose(menus.app, 'Zoom In');
     choose(menus.app, 'Reload');
     expect(second?.webContents.zoomLevel).toBe(0.5);
@@ -266,7 +272,7 @@ describe('setAppMenu', () => {
         selectPlace: () => undefined,
         startAdding: () => Promise.resolve(),
       },
-      onLoginItem,
+      () => [describeLoginItem(onLoginItem)],
     );
     return outline(menus.app);
   };
@@ -363,7 +369,7 @@ describe('showTabMenu', () => {
         move: nothing,
         signOut: nothing,
         remove: nothing,
-        onLoginItem: nothing,
+        ownItems: () => [describeLoginItem(nothing)],
       });
       vi.unstubAllGlobals();
       return menus.shown.map((item) => item.label ?? item.role ?? item.type);

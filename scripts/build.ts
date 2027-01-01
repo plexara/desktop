@@ -15,6 +15,10 @@ await Promise.all([
     format: 'esm',
     target: 'node24', // the Node.js inside Electron, not the one that runs this script
     external: ['electron'],
+    // Libraries that are no modules look for this function.
+    banner: {
+      js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+    },
   }),
   ...['preload', 'portal-preload'].map((name) =>
     build({

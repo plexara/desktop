@@ -240,6 +240,9 @@ export const session = {
 export const app = Object.assign(new EventEmitter(), {
   name: 'Plexara Desktop',
   quit: vi.fn(),
+  exit: vi.fn(),
+  relaunch: vi.fn(),
+  getVersion: () => '1.0.0',
   isPackaged: false,
   setBadgeCount: vi.fn(),
   /** Where the settings of the person are, on Linux. */
@@ -263,6 +266,7 @@ export const net = {
 export const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: false });
 export const ipcMain = new EventEmitter();
 export const clipboard = { writeText: vi.fn(() => Promise.resolve()) };
+export const autoUpdater = new EventEmitter();
 export const dialog = {
   showMessageBox: vi.fn<(window: unknown, options: object) => Promise<{ response: number }>>(() =>
     Promise.resolve({ response: 1 }),

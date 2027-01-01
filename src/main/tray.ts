@@ -1,19 +1,20 @@
 import { app, Menu, nativeImage, Tray } from 'electron';
 
 import { describeAppItems } from './menus.ts';
+import type { OwnItems } from './menus.ts';
 
 /** The icon beside the clock, for the time when the window is closed. */
 export class TrayIcon {
   /** The icon goes away when nothing refers to it. */
   readonly #tray: Tray;
   readonly #open: () => void;
-  readonly #onLoginItem: () => void;
+  readonly #ownItems: OwnItems;
   #tip: string | undefined;
 
-  constructor(iconPath: string, open: () => void, onLoginItem: () => void) {
+  constructor(iconPath: string, open: () => void, ownItems: OwnItems) {
     this.#tray = new Tray(readIcon(iconPath));
     this.#open = open;
-    this.#onLoginItem = onLoginItem;
+    this.#ownItems = ownItems;
     this.#tray.on('click', open); // some desktops on Linux open the menu instead
     this.showCount(0);
     this.refresh();
@@ -25,7 +26,7 @@ export class TrayIcon {
       Menu.buildFromTemplate([
         { label: `Open ${app.name}`, click: this.#open },
         { type: 'separator' },
-        ...describeAppItems(this.#onLoginItem),
+        ...describeAppItems(this.#ownItems),
       ]),
     );
   }

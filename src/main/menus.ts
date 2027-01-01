@@ -10,15 +10,17 @@ type Tabs = Pick<Shell, 'activeContents' | 'reload' | 'selectNext' | 'selectPlac
 
 const addItem = { label: 'Add a System…', accelerator: 'CmdOrCtrl+N' };
 
-/** `onLoginItem` is called when the person changed whether the app starts at login. */
-export function setAppMenu(shell: Tabs, onLoginItem: () => void): void {
+/** Gives what is in the menu about the app itself, as it is now. */
+export type OwnItems = () => MenuItemConstructorOptions[];
+
+export function setAppMenu(shell: Tabs, ownItems: OwnItems): void {
   const zoom = (step: number) => {
     const contents = shell.activeContents;
     if (contents !== undefined) contents.zoomLevel = step === 0 ? 0 : contents.zoomLevel + step;
   };
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [describeMacMenu(onLoginItem)] : []),
+      ...(process.platform === 'darwin' ? [describeMacMenu(ownItems)] : []),
       { role: 'fileMenu' },
       { role: 'editMenu' },
       {
@@ -86,14 +88,14 @@ export function setAppMenu(shell: Tabs, onLoginItem: () => void): void {
   );
 }
 
-/** The usual menu of an app on macOS, with one item more. */
-function describeMacMenu(onLoginItem: () => void): MenuItemConstructorOptions {
+/** The usual menu of an app on macOS, with its own items. */
+function describeMacMenu(ownItems: OwnItems): MenuItemConstructorOptions {
   return {
     label: app.name,
     submenu: [
       { role: 'about' },
       { type: 'separator' },
-      describeLoginItem(onLoginItem),
+      ...ownItems(),
       { type: 'separator' },
       { role: 'services' },
       { type: 'separator' },
@@ -107,12 +109,15 @@ function describeMacMenu(onLoginItem: () => void): MenuItemConstructorOptions {
 }
 
 /** For the menus of Windows and Linux, where the window has no menu bar. */
-export function describeAppItems(onLoginItem: () => void): MenuItemConstructorOptions[] {
-  return [describeLoginItem(onLoginItem), { type: 'separator' }, { role: 'quit' }];
+export function describeAppItems(ownItems: OwnItems): MenuItemConstructorOptions[] {
+  return [...ownItems(), { type: 'separator' }, { role: 'quit' }];
 }
 
-/** A build that is not installed leaves the computer alone. */
-function describeLoginItem(onLoginItem: () => void): MenuItemConstructorOptions {
+/**
+ * A build that is not installed leaves the computer alone. `onLoginItem` is called when the person
+ * changed it.
+ */
+export function describeLoginItem(onLoginItem: () => void): MenuItemConstructorOptions {
   return {
     label: 'Start at Login',
     type: 'checkbox',
@@ -135,7 +140,7 @@ export interface TabMenu {
   move: (step: 1 | -1) => void;
   signOut: () => void;
   remove: () => void;
-  onLoginItem: () => void;
+  ownItems: OwnItems;
 }
 
 export function showTabMenu(tab: TabMenu): void {
@@ -167,7 +172,7 @@ export function showTabMenu(tab: TabMenu): void {
     { label: 'Remove…', click: tab.remove },
     // Not every desktop there shows an icon beside the clock, which has these too.
     ...(process.platform === 'linux'
-      ? [{ type: 'separator' as const }, ...describeAppItems(tab.onLoginItem)]
+      ? [{ type: 'separator' as const }, ...describeAppItems(tab.ownItems)]
       : []),
   ]).popup();
 }

@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { setStartsAtLogin, startsAtLogin } from '../../src/main/login-item.ts';
+import { refreshLoginItem, setStartsAtLogin, startsAtLogin } from '../../src/main/login-item.ts';
 import { app, resetElectron } from './electron.ts';
 import { temporaryPath } from './temporary.ts';
 
@@ -37,6 +37,48 @@ describe('starting at login', () => {
     setStartsAtLogin(false);
     expect(startsAtLogin()).toBe(false);
     await expect(readdir(app.appData)).rejects.toThrow('ENOENT');
+  });
+
+  it('follows an app on Linux that was moved, and turns nothing on by itself', async () => {
+    await runAs('linux', '/opt/old/app');
+    app.isPackaged = true;
+    refreshLoginItem();
+    expect(startsAtLogin()).toBe(false);
+    setStartsAtLogin(true);
+    vi.stubGlobal('process', Object.create(process, { execPath: { value: '/opt/new/app' } }));
+    app.isPackaged = false; // a build that somebody made
+    refreshLoginItem();
+    expect(await entry()).toContain('TryExec=/opt/old/app\n');
+    app.isPackaged = true;
+    refreshLoginItem();
+    expect(await entry()).toContain('Exec="/opt/new/app"\nTryExec=/opt/new/app\n');
+    // A desktop switches it off like this.
+    await writeFile(
+      `${app.appData}/autostart/plexara-desktop.desktop`,
+      `${await entry()}Hidden=true\n`,
+    );
+    refreshLoginItem('/opt/newer/app');
+    expect(await entry()).toBe(
+      '[Desktop Entry]\nType=Application\nName=Plexara Desktop\nExec="/opt/newer/app"\nTryExec=/opt/newer/app\nHidden=true\n',
+    );
+    refreshLoginItem('/opt/app\nExec=/opt/other');
+    expect(await entry()).not.toContain('other');
+  });
+
+  it('leaves the setting of other systems to them', async () => {
+    await runAs('darwin');
+    app.isPackaged = true;
+    setStartsAtLogin(true);
+    refreshLoginItem();
+    expect(app.setLoginItemSettings).toHaveBeenCalledOnce();
+  });
+
+  it('writes no file for a path that would add a line to it', async () => {
+    for (const end of ['\n', '\r']) {
+      await runAs('linux', `/opt/app${end}Exec=/opt/other`);
+      setStartsAtLogin(true);
+      expect(startsAtLogin()).toBe(false);
+    }
   });
 
   it('is a file on Linux, which goes away again', async () => {
