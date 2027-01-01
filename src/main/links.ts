@@ -35,6 +35,21 @@ export function readOrigin(text: string | undefined, allowLoopback: boolean): st
   return url.protocol === 'https:' || (allowLoopback && loopback) ? url.origin : undefined;
 }
 
+/**
+ * The origin of what a person typed or copied from a browser: any page of the system, also without
+ * `https://` before it. The person sees the host of it before anything is asked of it.
+ */
+export function readAddress(text: string, allowLoopback: boolean): string | undefined {
+  const address = text.trim();
+  if (address === '' || address.length > maxLinkLength) return undefined;
+  // Digits after the colon are a port.
+  const hasScheme = /^[a-z][a-z\d+.-]*:(?!\d+(?:[/?#]|$))/i.test(address);
+  const url = URL.parse(hasScheme ? address : `https://${address}`);
+  // What is before an @ looks like the host and is not.
+  if (url === null || url.username + url.password !== '') return undefined;
+  return readOrigin(`${url.protocol}//${url.host}`, allowLoopback);
+}
+
 function readAuth(parameters: URLSearchParams, origin: string): Link | undefined {
   const state = readOnce(parameters, 'state') ?? '';
   const code = readOnce(parameters, 'code') ?? '';

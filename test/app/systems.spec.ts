@@ -2,9 +2,12 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect } from '@playwright/test';
+import type { ElectronApplication } from '@playwright/test';
 
 import {
   addSystem,
+  catchMenus,
+  choose,
   findPortal,
   findWindow,
   launch,
@@ -41,6 +44,102 @@ test('adds a system from its setup link, signs in and shows the portal', async (
     .poll(() => logo.evaluate((it: HTMLImageElement) => it.naturalWidth))
     .toBeGreaterThan(0);
   expect(acme.devices.size).toBe(1);
+});
+
+test('adds systems by an address that the person types', async ({ app, page, acme }) => {
+  const field = page.getByLabel('Address');
+  await expect(field).toBeFocused();
+  await field.fill('our data');
+  await field.press('Enter');
+  await expect(page.getByText('The app cannot use this address.')).toBeVisible();
+  await expect(field).toHaveValue('our data');
+  await expect(field).toBeFocused();
+  await field.fill(`${acme.origin}/portal/inbox?item=7`);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.locator('.address')).toHaveText(new URL(acme.origin).host);
+  await expect(page.getByText('Anybody can send you a link')).toHaveCount(0);
+  expect(acme.requests).toEqual([]); // nothing is asked before the person agrees
+  await page.getByLabel('Name of the tab').fill('ACME');
+  await page.getByRole('button', { name: 'Add and sign in' }).click();
+  await openLink(app, await signInWithBrowser(app));
+  await expect.poll(() => visiblePages(app)).toEqual([`${acme.origin}/portal/`]);
+
+  // The page of a system has the keyboard, and the app's own screen takes it.
+  const other = await startStandIn('Example');
+  await addSystem(app, page, other, 'Example');
+  const plus = page.getByRole('button', { name: 'Add a system' });
+  await plus.click();
+  await expect(page.getByRole('heading')).toHaveText('Add a system');
+  await expect(field).toBeFocused();
+  expect(await visiblePages(app)).toEqual([]);
+  await expect(page.locator('.tab.active')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(() => visiblePages(app)).toEqual([`${other.origin}/portal/`]);
+  await plus.click();
+  await field.fill(acme.origin); // it is there already
+  await field.press('Enter');
+  await expect.poll(() => visiblePages(app)).toEqual([`${acme.origin}/portal/`]);
+  await other.close();
+});
+
+test('ends a rename when the person adds a system', async ({ app, page, acme }) => {
+  await catchMenus(app);
+  await addSystem(app, page, acme);
+  await page.getByRole('button', { name: 'ACME' }).click();
+  await choose(app, 'Rename…');
+  await expect(page.getByLabel('Name of the tab')).toBeFocused();
+  await page.keyboard.type('Data');
+  await startAdding(app);
+  await expect(page.getByLabel('Address')).toBeFocused();
+  await page.keyboard.type('data.example.com');
+  await expect(page.getByLabel('Address')).toHaveValue('data.example.com');
+  await expect(page.getByRole('button', { name: 'Data' })).toBeVisible();
+});
+
+test('gives the keyboard to what is in sight', async ({ app, page, acme }) => {
+  test.skip(
+    process.platform === 'darwin' && process.env['CI'] === undefined,
+    'on macOS it takes the keyboard from the person at the computer',
+  );
+  await addSystem(app, page, acme);
+  const portal = await findPortal(app, acme);
+  /** What has the keyboard when this window has it, which the tests beside this one take too. */
+  const findKeyboard = () =>
+    app.evaluate((electron) => {
+      if (process.platform === 'darwin') electron.app.focus({ steal: true });
+      electron.BrowserWindow.getAllWindows()[0]?.focus();
+      const all = electron.webContents.getAllWebContents().filter((it) => it.isFocused());
+      return all.map((it) => it.getURL().split('//')[0]); // empty while it loads
+    });
+  await expect.poll(findKeyboard).toEqual(['http:']); // since the sign-in
+  await startAdding(app);
+  await expect(page.getByLabel('Address')).toBeFocused();
+  await expect.poll(findKeyboard).toEqual(['plexara-desktop:']);
+
+  // The page that is out of sight goes on by itself.
+  await portal.reload();
+  await portal.evaluate(() => {
+    location.assign('/portal/inbox');
+  });
+  await portal.waitForURL('**/inbox');
+  await portal.evaluate(() => {
+    window.focus();
+  });
+  await page.waitForTimeout(300);
+  await expect.poll(findKeyboard).toEqual(['plexara-desktop:']);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(findKeyboard).toEqual(['http:']);
+  await portal.reload(); // the page in sight keeps it
+  await page.waitForTimeout(300);
+  await expect.poll(findKeyboard).toEqual(['http:']);
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0]?.close();
+  });
+  await expect
+    .poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length))
+    .toBe(0);
+  await app.evaluate((electron) => electron.app.emit('second-instance', {}, ['app'], '', null));
+  await expect.poll(findKeyboard).toEqual(['http:']);
 });
 
 test('adds nothing when the person cancels, or when the address is not ready', async ({
@@ -306,3 +405,11 @@ test('says when a system does not answer, and opens it when it does again', asyn
   await expect.poll(() => visiblePages(app)).toEqual([`${acme.origin}/portal/`]);
   await again.close();
 });
+
+/** Chooses the item of the menu at the top, which has a shortcut. */
+function startAdding(app: ElectronApplication): Promise<void> {
+  return app.evaluate(({ Menu }) => {
+    const items = Menu.getApplicationMenu()?.items.flatMap((it) => it.submenu?.items ?? []);
+    items?.find((it) => it.label === 'Add a System…')?.click();
+  });
+}

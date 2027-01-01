@@ -32,9 +32,15 @@ export type Problem =
   | 'add-too-old'
   | 'add-off';
 
+/** An address that the person types. `isWrong` when the app cannot use what was typed. */
+export interface Typed {
+  address: string;
+  isWrong: boolean;
+}
+
 export type Screen =
-  | { kind: 'first-start' }
-  | { kind: 'confirm'; host: string; name: string; isChecking: boolean }
+  | ({ kind: 'first-start' | 'address' } & Typed)
+  | { kind: 'confirm'; host: string; name: string; isChecking: boolean; isTyped: boolean }
   | { kind: 'signed-out' | 'waiting' | 'loading' | 'open'; tab: TabView; host: string }
   | { kind: 'problem'; problem: Problem; name: string; host: string };
 
@@ -51,7 +57,8 @@ export type Action =
   | { do: 'rename'; id: string; name: string }
   | { do: 'move'; id: string; place: number }
   | { do: 'add'; name: string }
-  | { do: 'cancel' | 'retry' | 'sign-in' };
+  | { do: 'find'; address: string }
+  | { do: 'start-adding' | 'cancel' | 'retry' | 'sign-in' };
 
 export interface ShellBridge {
   onState(show: (state: ShellState) => void): void;

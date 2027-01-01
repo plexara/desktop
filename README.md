@@ -31,7 +31,7 @@ Plexara Desktop shows the same portal your browser does. It adds what a browser 
 ## What it does
 
 - **A tab for each system,** across the top of the window. Rename them and put them in the order you want. With one system there are no tabs, only its name.
-- **Set up with a link.** Your organization gives you a link, and it adds the tab. There is no list of servers to search and no address to type.
+- **Set up with a link or an address.** Press the button on the setup page your organization gives you, or type the address of your Plexara. There is no list of servers to search.
 - **Signs in through your own browser,** so your password manager, passkeys and security keys work as they always do.
 - **Stays signed in,** for as long as your organization allows.
 - **Native notifications** that name the system they came from and open the right page when clicked.
@@ -47,7 +47,7 @@ Plexara Desktop shows the same portal your browser does. It adds what a browser 
 4. The app shows the name and address of the system. Check that the address is the one you expect, and confirm.
 5. Sign in when your browser opens the sign-in page.
 
-To add another system, open that system's setup page and press **Set up the app** there.
+You can also type the address of your Plexara in the app, or paste the address of any page of it. To add another system, press **+** beside the tabs, or choose **Add a System…** in the menu under the name while there is only one. Its setup page works too.
 
 To rename, move or remove a tab, right-click it. With one system, click its name at the top of the window. Removing a tab signs you out of that system on this computer and deletes what the app stored for it.
 

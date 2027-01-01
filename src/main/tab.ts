@@ -41,6 +41,8 @@ export const pagePreferences = {
   contextIsolation: true,
   nodeIntegration: false,
   disableDialogs: true,
+  // One that is out of sight would take the keyboard. The shell gives it to the one in sight.
+  focusOnNavigation: false,
 } as const;
 
 /** One system: its page, its sign-in, and what the app shows in its place while there is none. */

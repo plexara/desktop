@@ -6,7 +6,9 @@ import { sayCount } from '../shared/shell.ts';
 import { setStartsAtLogin, startsAtLogin } from './login-item.ts';
 import type { Shell } from './shell.ts';
 
-type Tabs = Pick<Shell, 'activeContents' | 'reload' | 'selectNext' | 'selectPlace'>;
+type Tabs = Pick<Shell, 'activeContents' | 'reload' | 'selectNext' | 'selectPlace' | 'startAdding'>;
+
+const addItem = { label: 'Add a System…', accelerator: 'CmdOrCtrl+N' };
 
 /** `onLoginItem` is called when the person changed whether the app starts at login. */
 export function setAppMenu(shell: Tabs, onLoginItem: () => void): void {
@@ -53,6 +55,8 @@ export function setAppMenu(shell: Tabs, onLoginItem: () => void): void {
       {
         label: 'Systems',
         submenu: [
+          { ...addItem, click: () => void shell.startAdding() },
+          { type: 'separator' },
           {
             label: 'Next',
             accelerator: 'Ctrl+Tab',
@@ -125,6 +129,7 @@ export interface TabMenu {
   isFirst: boolean;
   isLast: boolean;
   isSignedIn: boolean;
+  addSystem: () => void;
   rename: () => void;
   reload: () => void;
   move: (step: 1 | -1) => void;
@@ -150,10 +155,13 @@ export function showTabMenu(tab: TabMenu): void {
       },
     },
   ];
+  const isOnly = tab.isFirst && tab.isLast;
   Menu.buildFromTemplate([
+    // With tabs there is a button for it beside them.
+    ...(isOnly ? [{ ...addItem, click: tab.addSystem }, { type: 'separator' as const }] : []),
     { label: 'Rename…', click: tab.rename },
     { label: 'Reload', click: tab.reload },
-    ...(tab.isFirst && tab.isLast ? [] : moves),
+    ...(isOnly ? [] : moves),
     { type: 'separator' },
     { label: 'Sign Out', enabled: tab.isSignedIn, click: tab.signOut },
     { label: 'Remove…', click: tab.remove },

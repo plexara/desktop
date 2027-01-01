@@ -10,14 +10,20 @@ export function readAction(value: unknown): Action | undefined {
     case 'cancel':
     case 'retry':
     case 'sign-in':
+    case 'start-adding':
       return { do: action };
-    case 'add':
-      return typeof value['name'] === 'string' ? { do: action, name: value['name'] } : undefined;
     case 'more':
       return isTexts(value['ids']) ? { do: action, ids: value['ids'] } : undefined;
     default:
-      return readTabAction(value);
+      return readTextAction(value) ?? readTabAction(value);
   }
+}
+
+/** What the person typed in a screen. */
+function readTextAction({ do: action, name, address }: JsonObject): Action | undefined {
+  if (action === 'add' && typeof name === 'string') return { do: action, name };
+  if (action === 'find' && typeof address === 'string') return { do: action, address };
+  return undefined;
 }
 
 /** The actions on one tab. */

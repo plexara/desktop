@@ -33,6 +33,15 @@ const drawLogo = vi.fn((logo: Logo): Promise<Logo | undefined> => Promise.resolv
 const showCount = vi.fn();
 const onLoginItem = vi.fn();
 
+// A window shows the count every five seconds, and would do so in the tests after its own.
+beforeEach(() => {
+  const timers = vi.spyOn(globalThis, 'setInterval');
+  return () => {
+    for (const { value } of timers.mock.results) clearInterval(value as NodeJS.Timeout);
+    timers.mockRestore();
+  };
+});
+
 async function start(names: string[] = []) {
   const systems = await Systems.load(`${path}systems.json`, true);
   for (const name of names) await systems.add(`https://${name.toLowerCase()}.example.com`, name);
@@ -478,11 +487,148 @@ describe('Shell', () => {
     expect(state().tabs.map((tab) => tab.isActive)).toEqual([false, true]);
   });
 
+  it('adds a system whose address the person typed', async () => {
+    const { shell, systems } = await start();
+    expect(state().screen).toEqual({ kind: 'first-start', address: '', isWrong: false });
+    await act({ do: 'find', address: 'our data' });
+    expect(state().screen).toEqual({ kind: 'first-start', address: 'our data', isWrong: true });
+    await act({ do: 'find', address: `${acme.origin}/portal/inbox` });
+    const { host } = new URL(acme.origin);
+    const screen = { kind: 'confirm', host, name: host, isChecking: false, isTyped: true };
+    expect(state().screen).toEqual(screen);
+    expect(acme.requests).toEqual([]); // nothing is asked before the person agrees
+    await act({ do: 'find', address: 'https://other.example.com' }); // not what is on the screen
+    expect(state().screen).toEqual(screen);
+    await act({ do: 'add', name: 'ACME' });
+    await vi.waitFor(() => {
+      expect(state().screen.kind).toBe('waiting');
+    });
+    await shell.openLink(await useBrowser());
+    await vi.waitFor(() => {
+      expect(state().screen.kind).toBe('open');
+    });
+    expect(systems.all.map((system) => system.origin)).toEqual([acme.origin]);
+  });
+
+  it('asks for an address from the menu, and goes back', async () => {
+    const { shell, systems } = await start(['One', 'Two']);
+    setAppMenu(shell, onLoginItem);
+    const before = state().screen;
+    choose(menus.app, 'Add a System…');
+    await vi.waitFor(() => {
+      expect(state().screen).toEqual({ kind: 'address', address: '', isWrong: false });
+      expect(theWindow().webContents.focus).toHaveBeenCalled();
+    });
+    expect(view(0).isVisible).toBe(false);
+    await act({ do: 'find', address: 'x y' });
+    await act({ do: 'start-adding' }); // keeps what was typed
+    expect(state().screen).toEqual({ kind: 'address', address: 'x y', isWrong: true });
+    await act({ do: 'cancel' });
+    expect(state().screen).toEqual(before);
+
+    await act({ do: 'start-adding' });
+    await act({ do: 'find', address: systems.all[1]?.origin ?? '' });
+    expect(state().tabs.map((tab) => tab.isActive)).toEqual([false, true]); // it is there already
+    await act({ do: 'start-adding' });
+    await act({ do: 'select', id: systems.all[0]?.id ?? '' });
+    expect(state().screen).toEqual(before);
+    await act({ do: 'start-adding' });
+    await shell.openLink(link('New', 'https://new.example.com'));
+    expect(state().screen).toMatchObject({ kind: 'confirm', isTyped: false });
+    await act({ do: 'cancel' });
+    expect(state().screen).toEqual(before);
+    await shell.openLink(link('New', 'https://new.example.com'));
+    await act({ do: 'start-adding' }); // in the place of an offer
+    expect(state().screen).toMatchObject({ kind: 'address' });
+    await act({ do: 'cancel' });
+    expect(state().screen).toEqual(before);
+  });
+
+  it('has the item in the menu of the only system, and brings the window back', async () => {
+    const { shell, systems } = await start(['One']);
+    await act({ do: 'tab-menu', id: systems.all[0]?.id ?? '' });
+    choose(menus.shown, 'Add a System…');
+    await vi.waitFor(() => {
+      expect(state()).toMatchObject({ bar: 'title', screen: { kind: 'address' } });
+    });
+    theWindow().close();
+    const count = BrowserWindow.all.length;
+    await shell.startAdding();
+    expect(BrowserWindow.all).toHaveLength(count + 1);
+    theWindow().close();
+    await shell.settle(); // the app ends
+    await shell.startAdding();
+    expect(BrowserWindow.all).toHaveLength(count + 1);
+  });
+
+  it('ends a rename when the person adds a system, and gives the keyboard back', async () => {
+    const { shell } = await start();
+    await addAcme(shell);
+    await act({ do: 'tab-menu', id: state().tabs[0]?.id ?? '' });
+    choose(menus.shown, 'Rename…');
+    expect(state().tabs[0]?.isRenaming).toBe(true);
+    await shell.startAdding();
+    expect(state().tabs[0]?.isRenaming).toBe(false);
+    const { focus } = view(0).webContents;
+    focus.mockClear();
+    await act({ do: 'cancel' });
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it('gives the keyboard to a page that comes in sight, but not from another program', async () => {
+    const { shell } = await start();
+    await addAcme(shell);
+    const { focus } = view(0).webContents;
+    const window = theWindow();
+    await shell.startAdding();
+    focus.mockClear();
+    window.hasFocus = false;
+    await act({ do: 'cancel' });
+    expect(focus).not.toHaveBeenCalled();
+    window.hasFocus = true;
+    window.emit('focus');
+    expect(focus).toHaveBeenCalledOnce();
+    await shell.openLink(link()); // it is there already
+    window.emit('focus'); // from another program, where macOS gives it to the page of the app
+    expect(focus).toHaveBeenCalledTimes(3);
+    const id = state().tabs[0]?.id ?? '';
+    await act({ do: 'select', id }); // the click gave it to the tab
+    expect(focus).toHaveBeenCalledTimes(4);
+
+    await shell.startAdding();
+    await act({ do: 'tab-menu', id });
+    choose(menus.shown, 'Rename…');
+    await act({ do: 'cancel' });
+    window.emit('focus');
+    expect(focus).toHaveBeenCalledTimes(4); // a name is being typed
+    await act({ do: 'rename', id, name: 'ACME' });
+    await vi.waitFor(() => {
+      expect(focus).toHaveBeenCalledTimes(5);
+    });
+    await act({ do: 'tab-menu', id });
+    choose(menus.shown, 'Rename…');
+    shell.selectNext(1);
+    expect(state().tabs[0]?.isRenaming).toBe(false);
+    expect(focus).toHaveBeenCalledTimes(6);
+
+    const own = window.webContents.focus;
+    own.mockClear();
+    await shell.openLink(link('New', 'https://new.example.com')); // has a screen of the app
+    expect(own).toHaveBeenCalledOnce();
+    await act({ do: 'cancel' });
+    expect(focus).toHaveBeenCalledTimes(7);
+
+    window.close();
+    await shell.show(); // in a new window, whose own page has it first
+    expect(focus).toHaveBeenCalledTimes(8);
+  });
+
   it('keeps the offer it checks when the person looks at a tab', async () => {
     const { shell, systems } = await start(['One']);
     await shell.openLink(link());
     await act({ do: 'add', name: 'ACME' });
     shell.selectPlace(0);
+    await shell.startAdding();
     await shell.openLink(link('Other', 'https://other.example.com'));
     await vi.waitFor(() => {
       expect(systems.all.map((system) => system.name)).toEqual(['One', 'ACME']);
@@ -547,6 +693,7 @@ describe('Shell', () => {
     expect(() => {
       choose(menus.shown, 'Sign Out');
     }).toThrow();
+    theWindow().webContents.focus.mockClear();
     choose(menus.shown, 'Rename…');
     expect(theWindow().webContents.focus).toHaveBeenCalledOnce();
     expect(state().tabs.map((tab) => tab.isRenaming)).toEqual([true, false]);

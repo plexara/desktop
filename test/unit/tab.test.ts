@@ -73,6 +73,7 @@ describe('Tab', () => {
       contextIsolation: true,
       nodeIntegration: false,
       disableDialogs: true,
+      focusOnNavigation: false,
       backgroundThrottling: false,
     });
   });

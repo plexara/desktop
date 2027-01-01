@@ -17,7 +17,7 @@ import type { WebContents, WebContentsView } from 'electron';
 
 import { portalHome } from '../shared/portal.ts';
 import { barHeights } from '../shared/shell.ts';
-import type { Action, Bar, ShellState } from '../shared/shell.ts';
+import type { Action, Bar, ShellState, Typed } from '../shared/shell.ts';
 import { readAction } from './actions.ts';
 import { Alerts } from './alerts.ts';
 import { answerLogo, appPageUrl } from './app-page.ts';
@@ -27,7 +27,7 @@ import { checkSystem } from './check-system.ts';
 import { permitSession } from './confine.ts';
 import { openOutside as openAddress } from './external.ts';
 import type { WholeFile } from './file.ts';
-import { readLink } from './links.ts';
+import { readAddress, readLink, readName } from './links.ts';
 import { showEditMenu, showMoreMenu, showTabMenu } from './menus.ts';
 import { readPlace, smallest } from './place.ts';
 import { describeShell } from './shell-state.ts';
@@ -55,7 +55,7 @@ const preload = join(import.meta.dirname, 'preload.cjs');
 const portalPreload = join(import.meta.dirname, 'portal-preload.cjs');
 const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false } as const;
 
-/** The window with its tabs: what is open, what is active, and what a link offers. */
+/** The window with its tabs: what is open, what is active, and what is about to be added. */
 export class Shell {
   readonly #systems: Systems;
   readonly #vault: Vault;
@@ -63,6 +63,12 @@ export class Shell {
   readonly #drawLogo: ShellOptions['drawLogo'];
   readonly #showCount: ShellOptions['showCount'];
   readonly #onLoginItem: ShellOptions['onLoginItem'];
+  /** What got the keyboard last: the page in sight, or the page of the app. */
+  #withKeyboard: WebContents | undefined;
+  /** The page below the tabs, when there is no screen of the app in its place. */
+  #inSight: WebContents | undefined;
+  /** Whether the app ends. No window may open then, because it would close at once. */
+  #isEnding = false;
   /** Removals that have not ended. */
   readonly #running = new Set<Promise<void>>();
   /** Until when a system may not ask again about unsaved work. */
@@ -75,6 +81,7 @@ export class Shell {
   #activeId: string | undefined;
   #renamingId: string | undefined;
   #offer: Offer | undefined;
+  #typed: Typed | undefined;
   #bar: Bar = 'title';
   /** What the icon of the app shows, and the window it was shown for. */
   #counted: { count: number; window: BrowserWindow | undefined } = { count: 0, window: undefined };
@@ -138,7 +145,8 @@ export class Shell {
     if (system !== undefined) this.select(system.id);
     // One offer at a time: a page could open many links to tire the person.
     else if (this.#offer === undefined || isProblem(this.#offer)) {
-      this.#offer = { origin: link.origin, name: link.name };
+      this.#offer = { origin: link.origin, name: link.name, isTyped: false };
+      this.#typed = undefined;
     }
     await this.show();
     this.#draw();
@@ -147,9 +155,24 @@ export class Shell {
   select(id: string): void {
     if (!this.#tabs.has(id)) return;
     this.#activeId = id;
+    this.#typed = undefined;
+    this.#renamingId = undefined;
     if (this.#offer?.check !== 'checking') this.#offer = undefined;
+    this.#withKeyboard = undefined; // the tab may have it, which was clicked
     this.#draw();
-    this.activeContents?.focus();
+  }
+
+  /** Asks the person for the address of another system. */
+  async startAdding(): Promise<void> {
+    if (this.#isEnding) return;
+    this.#renamingId = undefined;
+    if (this.#offer?.check !== 'checking') {
+      this.#offer = undefined;
+      this.#typed ??= { address: '', isWrong: false };
+    }
+    await this.show();
+    this.#draw();
+    this.#window?.webContents.focus(); // the page of a system has the keyboard
   }
 
   /** Selects a tab by its place, or the one `step` further. */
@@ -213,6 +236,7 @@ export class Shell {
    * the system, and the old one is worth nothing a minute later.
    */
   async settle(): Promise<void> {
+    this.#isEnding = true;
     await Promise.all([...this.#running]);
     await Promise.all([...this.#tabs.values()].map((tab) => tab.settle()));
     await Promise.all([this.#vault.settle(), this.#systems.settle(), this.#placeFile.settle()]);
@@ -248,6 +272,12 @@ export class Shell {
       case 'add':
         await this.#addOffer(action.name);
         break;
+      case 'find':
+        this.#find(action.address);
+        break;
+      case 'start-adding':
+        await this.startAdding();
+        return;
       default:
         await this.#answerScreen(action.do);
     }
@@ -256,19 +286,34 @@ export class Shell {
 
   /** The buttons of a screen mean what the screen is about. */
   async #answerScreen(answer: 'cancel' | 'retry' | 'sign-in'): Promise<void> {
-    if (this.#offer !== undefined) {
-      if (answer === 'retry') await this.#addOffer(this.#offer.name);
-      else this.#offer = undefined;
-    } else if (answer === 'sign-in') this.#activeTab?.startSignIn();
-    else if (answer === 'cancel') this.#activeTab?.cancelSignIn();
-    else await this.#activeTab?.open();
+    if (this.#offer !== undefined && answer === 'retry') await this.#addOffer(this.#offer.name);
+    else if (this.#offer !== undefined || this.#typed !== undefined) this.#stopAdding();
+    else if (this.#activeTab !== undefined) await answerSystem(this.#activeTab, answer);
+  }
+
+  #stopAdding(): void {
+    this.#offer = undefined;
+    this.#typed = undefined;
+  }
+
+  /** What the person typed is offered like what a link names, or shown when it is there already. */
+  #find(address: string): void {
+    if (this.#offer !== undefined) return;
+    const origin = readAddress(address, !app.isPackaged);
+    const system = origin === undefined ? undefined : this.#systems.find(origin);
+    if (system !== undefined) this.select(system.id);
+    else if (origin === undefined) this.#typed = { address, isWrong: true };
+    else {
+      this.#offer = { origin, name: readName(null, origin), isTyped: true };
+      this.#typed = undefined;
+    }
   }
 
   /** Nothing is asked of the address before the person agreed to it. */
   async #addOffer(name: string): Promise<void> {
     const offer = this.#offer;
     if (offer === undefined || offer.check === 'checking') return;
-    const checking: Offer = { origin: offer.origin, name, check: 'checking' };
+    const checking: Offer = { ...offer, name, check: 'checking' };
     this.#offer = checking;
     this.#draw();
     const check = await checkSystem(offer.origin, fetchPublic);
@@ -293,6 +338,7 @@ export class Shell {
       isFirst: place === 0,
       isLast: place === this.#systems.all.length - 1,
       isSignedIn: tab.signIn.isSignedIn,
+      addSystem: () => void this.startAdding(),
       rename: () => {
         this.#renamingId = id;
         this.#window?.webContents.focus();
@@ -320,7 +366,7 @@ export class Shell {
     const { response } = await dialog.showMessageBox(this.#window, {
       type: 'warning',
       message: `Remove ${system.name}?`,
-      detail: `This computer is signed out of ${new URL(system.origin).host}, and what the app stored for it is deleted. To add it again, you need its setup page.`,
+      detail: `This computer is signed out of ${new URL(system.origin).host}, and what the app stored for it is deleted. To add it again, you need its address.`,
       buttons: ['Remove', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
@@ -513,6 +559,10 @@ export class Shell {
       webPreferences: { ...webPreferences, preload },
     });
     this.#window = window;
+    window.on('focus', () => {
+      this.#withKeyboard = undefined; // macOS gives it to the page of the app
+      this.#passKeyboard();
+    });
     if (isMaximized) window.maximize();
     window.on('resize', () => {
       this.#layOut();
@@ -540,6 +590,8 @@ export class Shell {
     this.#layOut();
     // It fails when the app ends in the same moment.
     await window.loadURL(appPageUrl).catch(() => undefined);
+    this.#withKeyboard = undefined; // the page of the app took it
+    this.#passKeyboard();
   }
 
   #overlay() {
@@ -582,6 +634,7 @@ export class Shell {
       activeId: this.#activeId,
       renamingId: this.#renamingId,
       offer: this.#offer,
+      typed: this.#typed,
     });
   }
 
@@ -592,7 +645,18 @@ export class Shell {
       tab.view?.setVisible(id === this.#activeId && state.screen.kind === 'open');
     }
     this.#window?.webContents.send('shell:state', state);
+    this.#inSight = state.screen.kind === 'open' ? this.#activeTab?.contents : undefined;
+    this.#passKeyboard();
     this.#count(state.tabs.reduce((sum, tab) => sum + tab.unread, 0));
+  }
+
+  /** To what comes in sight, but not in front of the program that the person works in. */
+  #passKeyboard(): void {
+    const page = this.#inSight ?? this.#window?.webContents;
+    if (page === this.#withKeyboard || this.#renamingId !== undefined) return;
+    if (this.#window?.isFocused() !== true) return; // it comes back here when it is
+    this.#withKeyboard = page;
+    if (page?.isDestroyed() === false) page.focus();
   }
 
   /** A new window has nothing on its icon yet. */
@@ -614,6 +678,12 @@ export class Shell {
 }
 
 const fetchPublic: Fetch = (address, options) => net.fetch(address, options);
+
+async function answerSystem(tab: Tab, answer: 'cancel' | 'retry' | 'sign-in'): Promise<void> {
+  if (answer === 'sign-in') tab.startSignIn();
+  else if (answer === 'cancel') tab.cancelSignIn();
+  else await tab.open();
+}
 
 /** Whether an offer came to its end, so that the next link may take its place. */
 function isProblem({ check }: Offer): boolean {

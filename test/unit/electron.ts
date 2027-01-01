@@ -121,6 +121,9 @@ export class BrowserWindow extends EventEmitter {
   readonly setWindowButtonPosition = vi.fn();
   readonly setOverlayIcon = vi.fn();
   readonly setTitle = vi.fn();
+  /** Whether the person works in it, and not in another program. */
+  hasFocus = true;
+  readonly isFocused = () => this.hasFocus;
   readonly isMinimized = () => this.minimized;
   readonly isMaximized = () => false;
   readonly getNormalBounds = () => this.size;

@@ -17,7 +17,7 @@ The app contains no copy of the portal. Each view loads it from its own system.
 | File | Purpose |
 |---|---|
 | `src/main/main.ts` | Starts the app: one instance, the links that come in, the key store |
-| `src/main/shell.ts` | The window: its tabs, which one shows, what a link offers, and the messages of the app's own page |
+| `src/main/shell.ts` | The window: its tabs, which one shows, what is about to be added, and the messages of the app's own page |
 | `src/main/tab.ts` | One system: its page, its renewals, its count, and what shows in its place while there is none |
 | `src/main/sign-in.ts` | The sign-in of this computer at one system, with PKCE, its renewal and its end |
 | `src/main/portal-messages.ts` | Hears what the page of a portal asks, and refuses what it cannot read |

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { readLink, readName, readOrigin } from '../../src/main/links.ts';
+import { readAddress, readLink, readName, readOrigin } from '../../src/main/links.ts';
 
 const connect = (url: string, rest = '') =>
   `plexara://connect?v=1&url=${encodeURIComponent(url)}${rest}`;
@@ -108,6 +108,61 @@ describe('readLink', () => {
 
   it('refuses http to another computer in development too', () => {
     expect(readLink(connect('http://127.0.0.1.example.com'), true)).toBeUndefined();
+  });
+});
+
+describe('readAddress', () => {
+  it.each([
+    'data.example.com',
+    '  data.example.com\n',
+    'DATA.example.com/',
+    'https://data.example.com',
+    'HTTPS://data.example.com/portal/inbox?item=7#a',
+    'data.example.com/portal/desktop',
+    'data.example.com:443',
+    'https:/data.example.com/portal/',
+  ])('finds the system of %j', (text) => {
+    expect(readAddress(text, false)).toBe('https://data.example.com');
+  });
+
+  it('keeps a port, and shows letters that only look alike', () => {
+    expect(readAddress('data.example.com:8443/portal/', false)).toBe(
+      'https://data.example.com:8443',
+    );
+    expect(readAddress('d\u0430ta.example.com', false)).toMatch(/^https:\/\/xn--/);
+  });
+
+  it.each([
+    '',
+    '   ',
+    'our data',
+    'http://data.example.com',
+    'http://localhost:8080',
+    'javascript:alert(1)',
+    'javascript://data.example.com/%0aalert(1)',
+    'file:///etc/passwd',
+    'file:/etc/passwd',
+    'mailto:a@data.example.com',
+    'blob:https://data.example.com/a',
+    'view-source:https://data.example.com',
+    'plexara://connect?v=1&url=https%3A%2F%2Fdata.example.com',
+    'https://data.example.com@evil.example',
+    'data.example.com@evil.example',
+    ':a@data.example.com',
+    'data.example.com/'.padEnd(2049, 'a'),
+  ])('refuses %j', (text) => {
+    expect(readAddress(text, false)).toBeUndefined();
+  });
+
+  it('reads an address of the longest length', () => {
+    expect(readAddress('data.example.com/'.padEnd(2048, 'a'), false)).toBe(
+      'https://data.example.com',
+    );
+  });
+
+  it('reads this computer in development', () => {
+    expect(readAddress('http://localhost:8080/portal/', true)).toBe('http://localhost:8080');
+    expect(readAddress('http://data.example.com', true)).toBeUndefined();
   });
 });
 

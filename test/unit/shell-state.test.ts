@@ -15,6 +15,7 @@ const describeWith = (facts: Partial<ShellFacts>) =>
     activeId: acme.id,
     renamingId: undefined,
     offer: undefined,
+    typed: undefined,
     ...facts,
   });
 
@@ -43,7 +44,7 @@ describe('describeShell', () => {
   });
 
   it('has tabs only when there is something to choose', () => {
-    const offer = { origin: 'https://new.example.com', name: 'New' };
+    const offer = { origin: 'https://new.example.com', name: 'New', isTyped: false };
     const none = { systems: [], activeId: undefined };
     expect(describeWith(none).bar).toBe('title');
     expect(describeWith({ ...none, offer }).bar).toBe('title');
@@ -71,14 +72,23 @@ describe('describeShell', () => {
   });
 
   it('describes the first start', () => {
-    expect(describeWith({ systems: [], activeId: undefined }).screen).toEqual({
-      kind: 'first-start',
-    });
+    const none = { systems: [], activeId: undefined };
+    expect(describeWith(none).screen).toEqual({ kind: 'first-start', address: '', isWrong: false });
+    const typed = { address: 'our data', isWrong: true };
+    expect(describeWith({ ...none, typed }).screen).toEqual({ kind: 'first-start', ...typed });
+  });
+
+  it('asks for an address in the place of the active system', () => {
+    const typed = { address: '', isWrong: false };
+    const state = describeWith({ typed });
+    expect(state.screen).toEqual({ kind: 'address', ...typed });
+    expect(state.tabs.map((tab) => tab.isActive)).toEqual([false, false]);
+    expect(describeWith({ systems: [acme], typed }).bar).toBe('title'); // it is no tab
   });
 
   it('shows an offer in the place of the active system', () => {
-    const offer = { origin: 'https://new.example.com', name: 'New' };
-    const screen = { kind: 'confirm', host: 'new.example.com', name: 'New' };
+    const offer = { origin: 'https://new.example.com', name: 'New', isTyped: false };
+    const screen = { kind: 'confirm', host: 'new.example.com', name: 'New', isTyped: false };
     const state = describeWith({ offer });
     expect(state.screen).toEqual({ ...screen, isChecking: false });
     expect(state.tabs.map((tab) => tab.isActive)).toEqual([false, false]);

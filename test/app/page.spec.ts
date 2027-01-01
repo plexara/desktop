@@ -79,7 +79,7 @@ test.describe('with one system', () => {
     await expect(page.locator('.tab')).toHaveCount(0);
     await title.click();
     const own = process.platform === 'linux' ? ['', 'Start at Login', '', 'Quit'] : [];
-    const items = ['Rename…', 'Reload', '', 'Sign Out', 'Remove…', ...own];
+    const items = ['Add a System…', '', 'Rename…', 'Reload', '', 'Sign Out', 'Remove…', ...own];
     expect(await choose(app, 'Rename…')).toEqual(items);
     await page.getByLabel('Name of the tab').fill('Our data');
     await page.getByLabel('Name of the tab').press('Enter');
@@ -100,6 +100,14 @@ test.describe('with one system', () => {
 
 test.describe('with more tabs than fit', () => {
   test.use({ count: 14 });
+
+  test('keeps the button for another system in sight', async ({ page }) => {
+    await expect(page.getByRole('button', { name: /^\d+ more$/ })).toBeVisible();
+    const plus = page.getByRole('button', { name: 'Add a system' });
+    const [box, width] = [await plus.boundingBox(), await page.evaluate(() => innerWidth)];
+    expect((box?.x ?? width) + (box?.width ?? 0)).toBeLessThan(width);
+    await plus.click();
+  });
 
   test('puts them in a menu', async ({ app, page }) => {
     const more = page.getByRole('button', { name: /^\d+ more$/ });

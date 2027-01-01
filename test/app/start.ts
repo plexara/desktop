@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url';
+
 import { _electron, expect, test as base } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 
@@ -5,12 +7,14 @@ import { testArguments, withDataDirectory } from '../launch.ts';
 import { startStandIn } from '../stand-in/server.ts';
 import type { StandIn } from '../stand-in/server.ts';
 
+const early = fileURLToPath(import.meta.resolve('./early.ts'));
+
 /** The errors that no code of the app caught, in the test that runs. */
 const uncaught: string[] = [];
 
 export async function launch(dataDirectory: string, ...extra: string[]) {
   const app = await _electron.launch({
-    args: ['.', ...testArguments(dataDirectory), ...extra],
+    args: ['-r', early, '.', ...testArguments(dataDirectory), ...extra],
     chromiumSandbox: true,
   });
   // An error that nobody catches would show a box and wait. Here it fails the test.
