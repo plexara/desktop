@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 
 import type { App, MenuItemConstructorOptions, WindowOpenHandlerResponse } from 'electron';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { confineEverything } from '../../src/main/confine.ts';
 import { WholeFile } from '../../src/main/file.ts';
@@ -254,6 +254,9 @@ describe('setAppMenu', () => {
     );
   const build = (platform: string, onLoginItem = () => undefined) => {
     vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     setAppMenu(
       {
         activeContents: undefined,
@@ -263,7 +266,6 @@ describe('setAppMenu', () => {
       },
       onLoginItem,
     );
-    vi.unstubAllGlobals();
     return outline(menus.app);
   };
 

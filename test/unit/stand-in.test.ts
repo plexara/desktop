@@ -55,6 +55,7 @@ it('stands before a real portal, and passes on only what it knows', async () => 
     }
     response.writeHead(302, {
       Location: `${origin}/portal/next`,
+      'Content-Type': 'application/json',
       'Set-Cookie': 'a=1; Domain=example.com; Secure; HttpOnly',
       ETag: '"1"',
       'Strict-Transport-Security': 'max-age=1',

@@ -41,10 +41,11 @@ export function findProgram(): string {
 
 /** `TryExec` has a desktop pass over the entry when the app was removed. */
 function describeAutostart(program: string): string {
-  const quoted = program
-    .replace(/["`$\\]/g, '\\$&')
-    .replaceAll('\\', '\\\\')
-    .replaceAll('%', '%%');
+  // What the quotes do not hold gets a backslash, and every backslash here is written twice.
+  const quoted = program.replace(/["`$\\%]/g, (mark) => {
+    if (mark === '%') return '%%';
+    return mark === '\\' ? String.raw`\\\\` : String.raw`\\` + mark;
+  });
   return [
     '[Desktop Entry]',
     'Type=Application',
