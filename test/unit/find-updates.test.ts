@@ -1,6 +1,6 @@
 import { createPublicKey } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { expect, it, onTestFinished, vi } from 'vitest';
 
@@ -16,7 +16,7 @@ const updater = vi.hoisted((): { autoInstallOnAppQuit?: boolean; on: () => void 
 vi.mock('electron-updater', () => ({ default: { autoUpdater: updater } }));
 
 function find(resourcesPath: string, platform: string, env = {}) {
-  const changes = { resourcesPath, platform, env };
+  const changes = { resourcesPath, platform, env, execPath: '/tmp/.mount_a/plexara-desktop' };
   const fields = Object.entries(changes).map(([name, value]) => [name, { value }] as const);
   vi.stubGlobal('process', Object.create(process, Object.fromEntries(fields)));
   onTestFinished(() => {
@@ -44,7 +44,7 @@ it('installs at the end, unless Linux would ask for a password then', async () =
   expect(installsAtEnd('darwin')).toBe(true);
   expect(installsAtEnd('win32')).toBe(true);
   expect(installsAtEnd('linux')).toBe(false);
-  const image = { APPIMAGE: '/home/a/plexara.AppImage', APPDIR: dirname(process.execPath) };
+  const image = { APPIMAGE: '/home/a/plexara.AppImage', APPDIR: '/tmp/.mount_a' };
   expect(installsAtEnd('linux', image)).toBe(true);
   // A program in an AppImage started this one, and left its own variables.
   expect(installsAtEnd('linux', { ...image, APPDIR: '/tmp/.mount_other' })).toBe(false);
