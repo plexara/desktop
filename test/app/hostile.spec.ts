@@ -308,17 +308,21 @@ test('a logo that takes for ever to draw does not stop the app', async ({ app, p
     response.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end(logo);
   };
   await catchMenus(app);
-  await addSystem(app, page, acme);
-  await expect.poll(() => count).toBe(1);
+  // The app draws it as soon as the system is there, and gives up after five seconds. A sign-in
+  // before this could take as long on a slow computer.
+  await openLink(app, setupLink(acme));
+  await page.getByRole('button', { name: 'Add and sign in' }).click();
   const drawing = () =>
     app.evaluate(
       ({ webContents }) =>
         webContents.getAllWebContents().filter((it) => it.getURL().endsWith('/draw')).length,
     );
-  await expect.poll(drawing).toBe(1);
+  await expect.poll(drawing, { intervals: [50] }).toBe(1);
+  expect(count).toBe(1);
   await page.waitForTimeout(1000);
-  expect(await drawing()).toBe(1); // or this image is not a slow one
   await page.locator('.title').click(); // the tab bar answers all the same
+  expect(await choose(app, 'nothing')).toContain('Rename…');
+  expect(await drawing()).toBe(1); // or this image is not a slow one
   await expect.poll(drawing, { timeout: 10_000 }).toBe(0);
   await expect(page.locator('.title img')).toHaveAttribute('src', 'mark.svg');
 });
