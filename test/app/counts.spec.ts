@@ -24,6 +24,8 @@ async function catchNotifications(app: ElectronApplication) {
   await app.evaluate(({ Notification }) => {
     const shown: Electron.Notification[] = [];
     Object.assign(globalThis, { shown });
+    // A computer that runs the checks may have nothing that shows them.
+    Notification.isSupported = () => true;
     Notification.prototype.show = function () {
       shown.push(this);
     };

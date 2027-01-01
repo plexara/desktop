@@ -363,6 +363,7 @@ test('a page with unsaved work stays when a notification is clicked, if the pers
   acme,
 }) => {
   await app.evaluate(({ Notification }) => {
+    Notification.isSupported = () => true;
     Notification.prototype.show = function () {
       Object.assign(globalThis, { shown: this });
     };
