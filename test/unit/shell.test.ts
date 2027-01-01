@@ -33,6 +33,15 @@ const drawLogo = vi.fn((logo: Logo): Promise<Logo | undefined> => Promise.resolv
 const showCount = vi.fn();
 const onLoginItem = vi.fn();
 
+// A window shows the count every five seconds, and would do so in the tests after its own.
+beforeEach(() => {
+  const timers = vi.spyOn(globalThis, 'setInterval');
+  return () => {
+    for (const { value } of timers.mock.results) clearInterval(value as NodeJS.Timeout);
+    timers.mockRestore();
+  };
+});
+
 async function start(names: string[] = []) {
   const systems = await Systems.load(`${path}systems.json`, true);
   for (const name of names) await systems.add(`https://${name.toLowerCase()}.example.com`, name);
