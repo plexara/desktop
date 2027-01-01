@@ -126,9 +126,9 @@ export class Updates {
    */
   startAgain(): boolean {
     if (this.#isRestarting) return true;
-    const { installsAtEnd, updater } = this.#options;
-    this.#isRestarting = installsAtEnd && this.#is('ready');
-    // What comes from now on waits, or it would be installed while the old version starts.
+    const { updater } = this.#options;
+    this.#isRestarting = updater.autoInstallOnAppQuit && this.#is('ready');
+    // The old version starts then, and what comes from now on must not be installed meanwhile.
     if (!this.#isRestarting) updater.autoInstallOnAppQuit = false;
     return this.#isRestarting;
   }

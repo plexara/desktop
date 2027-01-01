@@ -32,7 +32,15 @@ Make it before the first tag: GitHub makes one without protection for a workflow
 | `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE` | Where it signs |
 | `WINDOWS_PUBLISHER` | The name in the Windows certificate. The updater refuses a package from another one |
 
-To make the first key, outside this folder, `openssl genpkey -algorithm ed25519 -out release.pem`. It needs OpenSSL 3, and the `openssl` of macOS is another one: `brew install openssl@3`. Put the file in the environment as `RELEASE_KEY` and in a safe place of its own, and what `openssl pkey -in release.pem -pubout` prints into the list in `src/main/release-key.ts`. Until then the list is empty, `sign-release.ts` refuses to sign, and an app takes no update.
+To make the first key, outside this folder, with OpenSSL 3. The one of macOS cannot do it, so there it is `brew install openssl@3` first:
+
+```bash
+PATH="$(brew --prefix openssl@3)/bin:$PATH" # on macOS
+openssl genpkey -algorithm ed25519 -out release.pem
+openssl pkey -in release.pem -pubout
+```
+
+Put the file in the environment as `RELEASE_KEY` and in a safe place of its own, and what the last command prints into the list in `src/main/release-key.ts`. Until then the list is empty, `sign-release.ts` refuses to sign, and an app takes no update.
 
 **Do not lose `RELEASE_KEY`.** An installed app takes no update that was signed with a key that it does not have. To change it:
 

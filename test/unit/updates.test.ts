@@ -355,17 +355,25 @@ describe('Updates', () => {
   it('starts the new version for a person who starts the app while it ends', async () => {
     for (const installsAtEnd of [true, false]) {
       const { updater, updates, press } = create({ installsAtEnd });
-      expect(updates.startAgain()).toBe(false);
       const download = updater.find();
       await press();
-      expect(updates.startAgain()).toBe(false);
-      expect(updater.autoInstallOnAppQuit).toBe(false); // not while the old version starts
       download.finish();
       expect(updates.startAgain()).toBe(installsAtEnd);
       expect(updates.finish()).toBe(installsAtEnd);
       await press(); // the person asked for it, so it comes back by itself
       expect(updates.startAgain()).toBe(true);
     }
+  });
+
+  it('installs nothing once the old version is going to start', async () => {
+    const { updater, updates, press } = create();
+    const download = updater.find();
+    await press();
+    expect(updates.startAgain()).toBe(false);
+    expect(updater.autoInstallOnAppQuit).toBe(false);
+    download.finish();
+    expect(updates.startAgain()).toBe(false); // a second click
+    expect(updates.finish()).toBe(false);
   });
 
   it('starts an AppImage from where the update put it', async () => {
