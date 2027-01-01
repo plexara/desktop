@@ -76,6 +76,7 @@ describe('the page of a system', () => {
         contextIsolation: true,
         nodeIntegration: false,
         disableDialogs: true,
+        focusOnNavigation: false,
       },
       width: 1100,
       height: 760,
@@ -263,6 +264,7 @@ describe('setAppMenu', () => {
         reload: () => Promise.resolve(),
         selectNext: () => undefined,
         selectPlace: () => undefined,
+        startAdding: () => Promise.resolve(),
       },
       onLoginItem,
     );
@@ -289,6 +291,8 @@ describe('setAppMenu', () => {
       [
         'Systems',
         [
+          'Add a System… CmdOrCtrl+N',
+          'separator',
           'Next Ctrl+Tab',
           'Previous Ctrl+Shift+Tab',
           'separator',
@@ -340,7 +344,7 @@ describe('setAppMenu', () => {
     expect(JSON.stringify(build('linux'))).not.toContain('toggleDevTools');
     expect(
       menus.app.flatMap((item) => (Array.isArray(item.submenu) ? item.submenu : [])),
-    ).toHaveLength(7 + 12);
+    ).toHaveLength(7 + 14);
   });
 });
 
@@ -353,6 +357,7 @@ describe('showTabMenu', () => {
         isFirst: true,
         isLast: true,
         isSignedIn: true,
+        addSystem: nothing,
         rename: nothing,
         reload: nothing,
         move: nothing,
@@ -364,7 +369,8 @@ describe('showTabMenu', () => {
       return menus.shown.map((item) => item.label ?? item.role ?? item.type);
     };
     electron.app.appData = '/nowhere';
-    const common = ['Rename…', 'Reload', 'separator', 'Sign Out', 'Remove…'];
+    const add = ['Add a System…', 'separator'];
+    const common = [...add, 'Rename…', 'Reload', 'separator', 'Sign Out', 'Remove…'];
     for (const platform of ['darwin', 'win32']) expect(show(platform)).toEqual(common);
     const own = ['separator', 'Start at Login', 'separator', 'quit'];
     expect(show('linux')).toEqual([...common, ...own]);

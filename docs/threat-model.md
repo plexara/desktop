@@ -59,6 +59,8 @@ This is written before the code it covers, and changes with it. The column **Sta
 | The logo that a system names attacks the app | It is asked for without cookies or redirects, over HTTPS or from the system itself, up to a megabyte, and only as an image. A page of its own, in a process and a storage of its own, turns it into a bitmap of 192 pixels at most, within five seconds, or is ended. So an image that takes for ever to draw, or attacks what draws it, does not reach the tab bar | Built |
 | A system has the app ask addresses inside the person's network for its logo | It can, over HTTPS, as every web page can. It does not learn the answer | Accepted |
 | Windows ends the app when the computer shuts down | Electron tells the app too late to wait for anything. Files are written whole or not at all, but a renewal that runs in that moment can cost the sign-in, and unsaved work is not asked about | Accepted |
+| A page that is out of sight takes the keyboard, and gets what the person types elsewhere | No page gets it by opening or by going to another one (`focusOnNavigation`). The app gives it to the page that comes in sight | Built |
+| A page that is out of sight asks about unsaved work, and so comes in front of an address that is being typed | The person sees the question of the app, with the name of the system. The address has to be typed again | Accepted |
 
 ## Links
 
@@ -71,6 +73,7 @@ Anybody can make the person's computer open a `plexara://` link. It is hostile u
 | A link changes a system that is there | It opens the tab and changes nothing | Built |
 | Many links, to tire the person or fill the screen | One confirmation at a time. More are dropped | Built |
 | An `auth` link signs the person in as the attacker | The app ignores a `state` it did not make, that was used, or that is late. The state belongs to one system, and the link's `url` has to match it | Built |
+| The person types an address that is not what it seems | It is read like the one in a link, and only its host and port count. An address with a user name, as in `https://data.example.com@evil.example`, is refused, and so is an address with another scheme than `https`. The next screen shows the host, in `xn--` form when it has other letters, and nothing is asked of it before the person agrees | Built |
 | Another program catches the `auth` link | The code works once, and only with the PKCE verifier, which never leaves the main process | Built |
 
 ## Sign-in and storage

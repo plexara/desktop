@@ -1,5 +1,13 @@
 import { sayCount } from '../shared/shell.ts';
-import type { Bar, Problem, Screen, ShellBridge, ShellState, TabView } from '../shared/shell.ts';
+import type {
+  Bar,
+  Problem,
+  Screen,
+  ShellBridge,
+  ShellState,
+  TabView,
+  Typed,
+} from '../shared/shell.ts';
 
 declare global {
   interface Window {
@@ -24,8 +32,11 @@ shell.onState((state) => {
   document.body.dataset['platform'] = state.platform;
   document.body.dataset['bar'] = state.bar;
   // The same screen is left alone, so that what the person types in it stays.
-  if (JSON.stringify(before?.screen) !== JSON.stringify(state.screen)) drawScreen(state.screen);
-  drawTabs(state); // after the screen, because the field for a new name takes the keyboard
+  const isNew = JSON.stringify(before?.screen) !== JSON.stringify(state.screen);
+  if (isNew) main.replaceChildren(...describe(state.screen));
+  drawTabs(state);
+  // A name that is being typed ends when its field loses the keyboard.
+  if (isNew && strip.querySelector('input') === null) focusScreen();
 });
 new ResizeObserver(() => {
   if (shown?.bar === 'tabs') hideTabsThatDoNotFit(shown.tabs);
@@ -38,6 +49,7 @@ function drawTabs(state: ShellState): void {
   const drawing = JSON.stringify([
     bar,
     isAdding(screen),
+    screen.kind === 'address',
     tabs.map((tab) => ({ ...tab, unread: 0 })),
   ]);
   if (drawing === drawn) {
@@ -52,6 +64,7 @@ function drawTabs(state: ShellState): void {
 function drawBar({ bar, tabs, screen }: ShellState): void {
   const focused = strip.contains(document.activeElement) ? document.activeElement : null;
   const id = focused instanceof HTMLElement ? focused.dataset['id'] : undefined;
+  strip.querySelector('input')?.blur(); // keeps the name that is being typed
   const [only] = tabs;
   if (bar === 'title') {
     strip.replaceChildren(...(only === undefined ? drawAppName() : [drawTitle(only)]));
@@ -73,7 +86,25 @@ function drawEntries(tabs: readonly TabView[], screen: Screen): HTMLElement[] {
       ]),
     );
   }
+  entries.push(drawPlus(screen.kind === 'address'));
   return entries;
+}
+
+function drawPlus(isActive: boolean): HTMLElement {
+  const name = 'Add a system';
+  const plus = element('button', {
+    type: 'button',
+    className: 'plus',
+    title: name,
+    ariaLabel: name,
+  });
+  plus.dataset['id'] = 'plus'; // keeps the keyboard when the bar is drawn again
+  plus.classList.toggle('active', isActive);
+  plus.addEventListener('click', () => {
+    shell.act({ do: 'start-adding' });
+    focusScreen(); // when it is there already
+  });
+  return plus;
 }
 
 function isAdding(screen: Screen): boolean {
@@ -233,37 +264,35 @@ function findHidden(): string[] {
   return [...hidden].map((tab) => tab.dataset['id'] ?? '');
 }
 
-function drawScreen(screen: Screen): void {
-  main.replaceChildren(...describe(screen));
-  // A name that is being typed ends when its field loses the keyboard.
-  if (strip.querySelector('input') === null) {
-    main.querySelector<HTMLElement>('[autofocus]')?.focus();
-  }
+function focusScreen(): void {
+  main.querySelector<HTMLElement>('[autofocus]')?.focus();
 }
 
 function describe(screen: Screen): HTMLElement[] {
   switch (screen.kind) {
     case 'first-start':
       return [
-        drawLogo(mark, 'logo large'),
         element('h1', { textContent: 'Add your first system' }),
         paragraph(
           'lead',
-          'Open the setup page your organization sent you, and press ',
+          'Enter the address of your organization’s Plexara, or press ',
           strong('Set up the app'),
-          '. The system appears here as a tab.',
+          ' on the setup page it sent you.',
         ),
-        element('div', { className: 'example' }, [
-          element('span', { textContent: 'The setup page has an address like this' }),
-          element('code', { textContent: 'https://data.example.com/portal/desktop' }),
-        ]),
+        drawAddress(screen),
         paragraph(
-          'quiet',
-          'No setup page? Ask the person who looks after Plexara in your organization.',
+          'quiet last',
+          'No address? Ask the person who looks after Plexara in your organization.',
         ),
       ];
+    case 'address':
+      return [
+        element('h1', { textContent: 'Add a system' }),
+        paragraph('lead', 'Enter the address of the Plexara you want to add.'),
+        drawAddress(screen, button('Cancel', 'cancel')),
+      ];
     case 'confirm':
-      return [drawConfirmation(screen.host, screen.name, screen.isChecking)];
+      return [drawConfirmation(screen)];
     case 'signed-out':
       return [
         drawLogo(screen.tab.logo, 'logo large'),
@@ -297,7 +326,44 @@ function describe(screen: Screen): HTMLElement[] {
   }
 }
 
-function drawConfirmation(host: string, name: string, isChecking: boolean): HTMLElement {
+function drawAddress({ address, isWrong }: Typed, ...others: HTMLElement[]): HTMLElement {
+  const field = element('input', {
+    id: 'address',
+    value: address,
+    placeholder: 'data.example.com',
+    spellcheck: false,
+    autocapitalize: 'off',
+    autofocus: true,
+    ariaInvalid: String(isWrong),
+  });
+  field.setAttribute('aria-describedby', 'address-hint');
+  const hint = element('p', {
+    id: 'address-hint',
+    className: isWrong ? 'hint wrong' : 'hint',
+    textContent: isWrong
+      ? 'The app cannot use this address. Copy it from the browser, where it begins with “https://”.'
+      : 'Copy it from the browser where you use this Plexara. Any page of it will do.',
+  });
+  const go = element('button', { type: 'submit', className: 'primary', textContent: 'Continue' });
+  const form = element('form', {}, [
+    element('label', { htmlFor: 'address', textContent: 'Address' }),
+    field,
+    hint,
+    buttons(go, ...others),
+  ]);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    shell.act({ do: 'find', address: field.value });
+  });
+  return form;
+}
+
+function drawConfirmation({
+  host,
+  name,
+  isChecking,
+  isTyped,
+}: Extract<Screen, { kind: 'confirm' }>): HTMLElement {
   const field = element('input', { id: 'name', value: name, maxLength: 60, disabled: isChecking });
   const add = element('button', {
     type: 'submit',
@@ -311,11 +377,11 @@ function drawConfirmation(host: string, name: string, isChecking: boolean): HTML
     element('div', { className: 'address', textContent: host }),
     paragraph(
       'quiet',
-      'Check that this is your organization’s address. Anybody can send you a link like this one.',
+      `Check that this is your organization’s address.${isTyped ? '' : ' Anybody can send you a link like this one.'}`,
     ),
     element('label', { htmlFor: 'name', textContent: 'Name of the tab' }),
     field,
-    paragraph('hint', 'Suggested by the link. You can change it now or later.'),
+    paragraph('hint', `${isTyped ? '' : 'Suggested by the link. '}You can change it now or later.`),
     buttons(add, cancel),
   ]);
   form.addEventListener('submit', (event) => {
@@ -357,7 +423,7 @@ function describeProblem(problem: Problem, name: string, host: string): HTMLElem
     ],
     'add-not-plexara': [
       'This is not a Plexara system',
-      `${host} answered, but not as Plexara. Check the link with the person who sent it.`,
+      `${host} answered, but not as Plexara. Check the address.`,
     ],
     'add-too-old': [
       'This system is too old for the app',
