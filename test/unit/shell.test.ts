@@ -886,9 +886,9 @@ describe('Shell', () => {
     choose(menus.shown, 'Remove…');
     const stored = electron.sessions.get(`persist:system-${id}`);
     await vi.waitFor(() => {
-      expect(stored?.clearData).toHaveBeenCalledOnce();
+      expect(names()).toEqual(['One']);
     });
-    expect(names()).toEqual(['One']);
+    expect(stored?.clearData).toHaveBeenCalledOnce();
     expect(state().tabs[0]?.isActive).toBe(true);
     expect(vault.get(id)).toBeUndefined();
     expect(view(1).webContents.close).toHaveBeenCalledOnce();

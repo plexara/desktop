@@ -62,7 +62,11 @@ test('renames a tab from its menu', async ({ app, page }) => {
 
 test('moves a tab by dragging it', async ({ page }) => {
   await expect(names(page)).toHaveText(all);
-  await page.locator('.tab').nth(2).dragTo(page.locator('.tab').first());
+  // In the first moment after the start, Chromium on a busy Linux does not begin every drag: the page
+  // sees the mouse pressed and moved, and no `dragstart`. The next drag works. One in eight failed
+  // without this wait, and one in some hundred with it.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await page.locator('.tab').nth(2).dragTo(page.locator('.tab').first(), { steps: 10 });
   await expect(names(page)).toHaveText([all[2] ?? '', all[0] ?? '', all[1] ?? '']);
 });
 
