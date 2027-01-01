@@ -8,6 +8,7 @@ import { setAppMenu } from '../../src/main/menus.ts';
 import { Shell } from '../../src/main/shell.ts';
 import { Systems } from '../../src/main/systems.ts';
 import { Vault } from '../../src/main/vault.ts';
+import { portalChannels } from '../../src/shared/portal.ts';
 import type { Action, ShellState } from '../../src/shared/shell.ts';
 import { startStandIn } from '../stand-in/server.ts';
 import type { StandIn } from '../stand-in/server.ts';
@@ -29,13 +30,15 @@ beforeEach(async () => {
 const { app, BrowserWindow, choose, dialog, ipcMain, menus, net, WebContentsView } = electron;
 
 const drawLogo = vi.fn((logo: Logo): Promise<Logo | undefined> => Promise.resolve(logo));
+const showCount = vi.fn();
+const onLoginItem = vi.fn();
 
 async function start(names: string[] = []) {
   const systems = await Systems.load(`${path}systems.json`, true);
   for (const name of names) await systems.add(`https://${name.toLowerCase()}.example.com`, name);
   const vault = await Vault.load(`${path}sign-ins.json`, undefined);
   const placeFile = new WholeFile(`${path}window.json`);
-  const shell = new Shell({ systems, vault, placeFile, drawLogo });
+  const shell = new Shell({ systems, vault, placeFile, drawLogo, showCount, onLoginItem });
   await shell.show();
   const { webContents } = theWindow();
   ipcMain.emit('shell:ready', { sender: webContents, senderFrame: webContents.mainFrame });
@@ -121,6 +124,31 @@ describe('Shell', () => {
     theWindow().close();
     await Promise.all([shell.show(), shell.show()]);
     expect(BrowserWindow.all).toHaveLength(2);
+  });
+
+  it('makes a whole window also while the pages end', async () => {
+    const { shell } = await start(['One', 'Two']);
+    theWindow().close();
+    const [first, second] = [view(0), view(1)];
+    let answer = () => undefined as unknown;
+    second.webContents.close.mockImplementationOnce(() => {
+      answer = () => second.webContents.emit('will-prevent-unload', { preventDefault: vi.fn() });
+    });
+    const leaving = shell.leave();
+    await vi.waitFor(() => {
+      expect(second.webContents.close).toHaveBeenCalled(); // it asks, and the first has ended
+    });
+    await shell.show();
+    expect(theWindow().loadURL).toHaveBeenCalledOnce();
+    expect([...theWindow().children]).toEqual([second]);
+    answer(); // the person stays
+    expect(await leaving).toBe(false);
+    expect(first.webContents.isDestroyed()).toBe(true);
+    expect(theWindow().children.size).toBe(2);
+    theWindow().close();
+    const count = BrowserWindow.all.length;
+    await shell.show();
+    expect(BrowserWindow.all).toHaveLength(count + 1);
   });
 
   it('keeps the place of the window, and the pages when it is closed', async () => {
@@ -224,6 +252,46 @@ describe('Shell', () => {
     await settling;
     expect(systems.all.map((system) => system.name)).toEqual(['One']);
     expect(await readFile(`${path}systems.json`, 'utf8')).not.toContain('ACME');
+  });
+
+  it.each([
+    ['linux', [], 1],
+    ['win32', [], 1],
+    ['darwin', [], 0], // it is in the Dock there
+    ['linux', ['One'], 0],
+  ])('on %s with the systems %j, ends %i times with its window', async (platform, names, count) => {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
+    await start(names);
+    theWindow().close();
+    expect(app.listenerCount('window-all-closed')).toBe(1); // Electron ends the app without one
+    app.emit('window-all-closed');
+    vi.unstubAllGlobals();
+    expect(app.quit).toHaveBeenCalledTimes(count);
+  });
+
+  it.each([
+    ['closed', 1],
+    ['open', 0],
+  ])('with the window %s, ends %i times after the last system is removed', async (place, count) => {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: 'linux' } }));
+    const { shell, systems } = await start(['One']);
+    const id = systems.all[0]?.id ?? '';
+    const stored = electron.sessions.get(`persist:system-${id}`);
+    let clear: () => void = () => undefined;
+    stored?.clearData.mockReturnValueOnce(new Promise((resolve) => (clear = resolve)));
+    dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    await act({ do: 'tab-menu', id });
+    choose(menus.shown, 'Remove…');
+    await vi.waitFor(() => {
+      expect(stored?.clearData).toHaveBeenCalledOnce();
+    });
+    if (place === 'closed') theWindow().close();
+    app.emit('window-all-closed');
+    expect(app.quit).not.toHaveBeenCalled(); // the removal is not over
+    clear();
+    await shell.settle();
+    vi.unstubAllGlobals();
+    expect(app.quit).toHaveBeenCalledTimes(count);
   });
 
   it('follows the colors of the computer', async () => {
@@ -423,7 +491,7 @@ describe('Shell', () => {
 
   it('chooses tabs by name, place and order', async () => {
     const { shell } = await start(['One', 'Two', 'Three']);
-    setAppMenu(shell);
+    setAppMenu(shell, onLoginItem);
     const active = () => state().tabs.find((tab) => tab.isActive)?.name;
     await act({ do: 'select', id: state().tabs[2]?.id ?? '' });
     expect(active()).toBe('Three');
@@ -514,6 +582,9 @@ describe('Shell', () => {
     expect(view(0).bounds).toEqual({ x: 0, y: 32, width: 500, height: 8 });
     view(0).webContents.emit('enter-html-full-screen');
     expect(view(0).bounds).toEqual({ x: 0, y: 0, width: 500, height: 40 });
+    theWindow().close(); // and the page is told nothing
+    await shell.show();
+    expect(view(0).bounds).toMatchObject({ y: 32 });
   });
 
   it.each(['darwin', 'win32'])('has tabs only with two systems, on %s', async (platform) => {
@@ -544,6 +615,18 @@ describe('Shell', () => {
     expect(view(0).bounds).toMatchObject({ y: 32, height: 668 });
   });
 
+  it('takes no link of a sign-in that the person cancelled', async () => {
+    const { shell } = await start();
+    await shell.openLink(link());
+    await act({ do: 'add', name: 'ACME' });
+    const back = await useBrowser();
+    await act({ do: 'cancel' });
+    expect(state().screen.kind).toBe('signed-out');
+    await shell.openLink(back);
+    expect(state().screen.kind).toBe('signed-out');
+    expect(acme.devices.size).toBe(0);
+  });
+
   it('has the bar of its tabs from the start', async () => {
     await start(['One', 'Two']);
     theWindow().close();
@@ -558,7 +641,7 @@ describe('Shell', () => {
   it('shows the page of the active system only, and gives it the keyboard', async () => {
     const { shell } = await start(['One']);
     await addAcme(shell);
-    setAppMenu(shell);
+    setAppMenu(shell, onLoginItem);
     expect([view(0).isVisible, view(1).isVisible]).toEqual([false, true]);
     const { webContents } = view(1);
     expect(shell.activeContents).toBe(webContents);
@@ -607,7 +690,176 @@ describe('Shell', () => {
       expect(state().screen.kind).toBe('signed-out');
     });
     expect(vault.get(id)).toBeUndefined();
-    expect(acme.requests).toContain('GET /portal/auth/logout');
+    expect(acme.requests).toContain('POST /portal/auth/desktop/end');
+  });
+
+  it('gives the pages of a portal their part of the app, and no others', async () => {
+    const { systems } = await start(['One', 'Two']);
+    for (const { id, origin } of systems.all) {
+      const { registerPreloadScript } = electron.session.fromPartition(`persist:system-${id}`);
+      expect(registerPreloadScript).toHaveBeenCalledExactlyOnceWith({
+        type: 'frame',
+        filePath: expect.stringMatching(/portal-preload\.cjs$/) as string,
+        matches: [`${origin}/portal/*`],
+      });
+    }
+    for (const page of WebContentsView.all) {
+      expect(page.options.webPreferences).not.toHaveProperty('preload'); // it would be everywhere
+    }
+  });
+
+  describe('counts and notifications', () => {
+    const alert = { id: '1', title: 'Ana', body: 'Hello', path: '/portal/inbox' };
+    const unread = () => state().tabs.map((tab) => tab.unread);
+    const counts = () => showCount.mock.calls.map(([count]: number[]) => count);
+
+    /** Two systems with a sign-in, and what the page of each can say. */
+    async function startTwo() {
+      const made = await start();
+      await addAcme(made.shell);
+      const other = await startStandIn('Other');
+      onTestFinished(() => other.close());
+      const first = acme;
+      acme = other;
+      electron.shell.openExternal.mockClear();
+      await made.shell.openLink(link('Other', other.origin));
+      await act({ do: 'add', name: 'Other' });
+      await made.shell.openLink(await useBrowser());
+      await vi.waitFor(() => {
+        expect(state().screen).toMatchObject({ kind: 'open', tab: { name: 'Other' } });
+      });
+      acme = first;
+      showCount.mockClear();
+      return { ...made, pages: [view(0).webContents, view(1).webContents] as const };
+    }
+
+    it('shows the count of each system on its tab, and their sum on the icon', async () => {
+      const { pages, shell } = await startTwo();
+      pages[0].say(portalChannels.unread, 2);
+      pages[1].say(portalChannels.unread, 3);
+      expect(unread()).toEqual([2, 3]);
+      expect(showCount.mock.calls).toEqual([
+        [2, theWindow()],
+        [5, theWindow()],
+      ]);
+      shell.selectPlace(0); // draws, and changes no count
+      expect(showCount).toHaveBeenCalledTimes(2);
+      pages[1].say(portalChannels.unread, 0);
+      expect(counts()).toEqual([2, 5, 2]);
+    });
+
+    it('sets the number on the icon again, because a page can change it', async () => {
+      const every = vi.spyOn(globalThis, 'setInterval');
+      const { pages } = await startTwo();
+      const [again, wait] = every.mock.calls.find(([, time]) => time === 5000) ?? [];
+      expect(wait).toBe(5000);
+      pages[0].say(portalChannels.unread, 2);
+      showCount.mockClear();
+      again?.();
+      expect(showCount.mock.calls).toEqual([[2, theWindow()]]);
+      theWindow().close();
+      again?.();
+      expect(showCount).toHaveBeenLastCalledWith(2, undefined); // and not the one that is gone
+    });
+
+    it('goes on to count without a window, and shows it on the next one', async () => {
+      const { pages, shell } = await startTwo();
+      theWindow().close();
+      pages[0].say(portalChannels.unread, 2);
+      expect(showCount).toHaveBeenLastCalledWith(2, undefined);
+      showCount.mockClear();
+      await shell.show();
+      pages[0].say(portalChannels.unread, 2); // the same, so nothing is drawn
+      const { webContents } = theWindow();
+      ipcMain.emit('shell:ready', { sender: webContents, senderFrame: webContents.mainFrame });
+      expect(showCount.mock.calls).toEqual([[2, theWindow()]]);
+      expect(unread()).toEqual([2, 0]);
+    });
+
+    it('names the system as its tab does, also after a new name', async () => {
+      const { pages, systems } = await startTwo();
+      const [system] = systems.all;
+      await act({ do: 'rename', id: system?.id ?? '', name: 'Our data' });
+      pages[0].say(portalChannels.alert, alert);
+      pages[1].say(portalChannels.alert, alert); // the same id is another one at another system
+      expect(electron.Notification.all.map((it) => it.options)).toMatchObject([
+        { title: 'Our data', groupId: system?.id },
+        { title: 'Other', groupId: systems.all[1]?.id },
+      ]);
+    });
+
+    it.each(['closed', 'minimized', 'behind'])(
+      'opens what a notification is about with the window %s',
+      async (place) => {
+        const { pages, shell } = await startTwo();
+        pages[0].say(portalChannels.listen);
+        pages[0].say(portalChannels.alert, alert);
+        if (place === 'closed') theWindow().close();
+        else theWindow().minimized = place === 'minimized';
+        const windows = BrowserWindow.all.length;
+        theWindow().focus.mockClear();
+        electron.Notification.all[0]?.emit('click');
+        await vi.waitFor(() => {
+          expect(pages[0].send).toHaveBeenCalledExactlyOnceWith(
+            portalChannels.open,
+            '/portal/inbox',
+          );
+        });
+        expect(pages[1].send).not.toHaveBeenCalled();
+        expect(shell.activeContents).toBe(pages[0]);
+        expect(BrowserWindow.all).toHaveLength(place === 'closed' ? windows + 1 : windows);
+        if (place !== 'closed') expect(theWindow().focus).toHaveBeenCalledOnce();
+        expect(theWindow().restore).toHaveBeenCalledTimes(place === 'minimized' ? 1 : 0);
+      },
+    );
+
+    it('shows the tab whose page asks about unsaved work', async () => {
+      const { pages, shell } = await startTwo();
+      expect(shell.activeContents).toBe(pages[1]);
+      pages[0].emit('will-prevent-unload', { preventDefault: vi.fn() });
+      expect(shell.activeContents).toBe(pages[0]);
+    });
+
+    it.each([
+      ['Stay', 1, false],
+      ['Leave', 0, true],
+    ])('asks about unsaved work before that, for %s', async (_answer, answer, isLeft) => {
+      const { pages, shell } = await startTwo();
+      const [page] = pages;
+      const event = { preventDefault: vi.fn() };
+      page.loadURL.mockImplementationOnce((url) => {
+        page.emit('will-prevent-unload', event);
+        if (event.preventDefault.mock.calls.length > 0) page.emit('did-navigate', {}, url, 200);
+        page.emit('did-stop-loading');
+        return Promise.resolve();
+      });
+      dialog.showMessageBoxSync.mockReturnValueOnce(answer);
+      page.say(portalChannels.alert, alert); // the page does not take the path itself
+      page.loadURL.mockClear();
+      electron.Notification.all[0]?.emit('click');
+      await vi.waitFor(() => {
+        expect(page.loadURL).toHaveBeenCalledOnce();
+      });
+      expect(event.preventDefault).toHaveBeenCalledTimes(isLeft ? 1 : 0);
+      expect(state().screen.kind).toBe('open'); // and does not say that the system is away
+      expect(shell.activeContents).toBe(page);
+    });
+
+    it.each(['Sign Out', 'Remove…'])('clears what a system left after %s', async (item) => {
+      const { pages, systems } = await startTwo();
+      pages[0].say(portalChannels.unread, 2);
+      pages[1].say(portalChannels.unread, 3);
+      pages[0].say(portalChannels.alert, alert);
+      pages[1].say(portalChannels.alert, alert);
+      if (item === 'Remove…') dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
+      await act({ do: 'tab-menu', id: systems.all[0]?.id ?? '' });
+      choose(menus.shown, item);
+      await vi.waitFor(() => {
+        expect(counts()).toEqual([2, 5, 3]);
+      });
+      const closed = electron.Notification.all.map((it) => it.close.mock.calls.length);
+      expect(closed).toEqual([1, 0]);
+    });
   });
 
   it('removes a system and what was stored for it, after a question', async () => {
@@ -634,9 +886,9 @@ describe('Shell', () => {
     choose(menus.shown, 'Remove…');
     const stored = electron.sessions.get(`persist:system-${id}`);
     await vi.waitFor(() => {
-      expect(stored?.clearData).toHaveBeenCalledOnce();
+      expect(names()).toEqual(['One']);
     });
-    expect(names()).toEqual(['One']);
+    expect(stored?.clearData).toHaveBeenCalledOnce();
     expect(state().tabs[0]?.isActive).toBe(true);
     expect(vault.get(id)).toBeUndefined();
     expect(view(1).webContents.close).toHaveBeenCalledOnce();

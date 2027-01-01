@@ -10,3 +10,7 @@ There is no release yet.
 
 - A tab for each Plexara system, added with the link on its setup page. With one system there are no tabs.
 - Sign-in with your own browser. The app stays signed in and keeps the sign-in encrypted.
+- Unread counts on each tab and on the app's icon.
+- Notifications that name their system. A click opens the page they are about.
+- The app goes on when you close its window. It can start when you sign in to your computer, if you choose **Start at Login**.
+- Signing out also reaches the system when the app was not in use for a while.

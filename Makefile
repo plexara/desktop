@@ -19,6 +19,7 @@ help: ## Show this help
 
 setup: ## Install the dependencies, and the hook that runs verify before a push
 	npm ci
+	npx --no-install install-electron --no # npm runs no install scripts here
 	git config core.hooksPath .githooks
 
 verify: ## The gate: everything below. Run it before a push
@@ -61,6 +62,6 @@ build:
 app: build ## The running app
 	$(STEP) npx --no-install playwright test --project=app
 package: build ## Unsigned packages for this computer
-	$(STEP) npx --no-install electron-builder --publish never
+	$(STEP) npm run package:built
 package-test: package ## The packaged app and its fuses
 	$(STEP) npx --no-install playwright test --project=package --output=build/package-results

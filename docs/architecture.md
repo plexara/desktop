@@ -18,10 +18,15 @@ The app contains no copy of the portal. Each view loads it from its own system.
 |---|---|
 | `src/main/main.ts` | Starts the app: one instance, the links that come in, the key store |
 | `src/main/shell.ts` | The window: its tabs, which one shows, what a link offers, and the messages of the app's own page |
-| `src/main/tab.ts` | One system: its page, its renewals, and what shows in its place while there is none |
-| `src/main/sign-in.ts` | The sign-in of this computer at one system, with PKCE, and its renewal |
+| `src/main/tab.ts` | One system: its page, its renewals, its count, and what shows in its place while there is none |
+| `src/main/sign-in.ts` | The sign-in of this computer at one system, with PKCE, its renewal and its end |
+| `src/main/portal-messages.ts` | Hears what the page of a portal asks, and refuses what it cannot read |
+| `src/main/alerts.ts` | The notifications of one system |
+| `src/main/badge.ts`, `src/main/tray.ts` | The count on the icon of the app, and the icon beside the clock |
+| `src/main/login-item.ts` | Whether the app starts at login |
 | `src/main/shell-state.ts`, `src/main/actions.ts` | What the main process tells the app's own page, and what it takes from it |
 | `src/main/links.ts`, `src/main/external.ts` | Read the addresses that come in and go out |
+| `src/main/text.ts` | Makes a text from outside safe to show |
 | `src/main/answer.ts` | Reads what a server answers, up to a limit |
 | `src/main/branding.ts`, `src/main/draw-logo.ts` | Find the logo of a system, and make a bitmap of it away from the app's own page |
 | `src/main/page-end.ts` | Ends a page, with or without a question about unsaved work |
@@ -31,11 +36,13 @@ The app contains no copy of the portal. Each view loads it from its own system.
 | `src/main/app-page.ts` | Serves the app's own page at `plexara-desktop://app/` from a fixed list of files, with a content security policy |
 | `src/main/confine.ts` | Refuses permissions, downloads, navigation, redirects, new windows and `<webview>` for every session and page the app creates, and holds the few things a system is given |
 | `src/page/` | The app's own page: the tab bar and the screens. `preload.ts` gives it two functions |
-| `src/shared/` | The types of the messages between the two |
-| `scripts/build.ts` | Bundles the main process, the preload and the page's script with esbuild, into `dist/` |
+| `src/page/portal-preload.ts` | Gives the page of a portal `window.plexaraDesktop` |
+| `src/shared/` | The types of the messages between the pages and the main process |
+| `scripts/build.ts` | Bundles the main process, the preloads and the page's script with esbuild, into `dist/` |
 | `Makefile`, `scripts/step.sh`, `scripts/verified.sh` | The gate, `make verify`, how one step of it runs, and the record of the files it passed on |
 | `assets/` | The mark of Plexara as plexara.io publishes it, and the app icons made of it |
 | `scripts/try.ts`, `scripts/try-sign-in.ts` | `npm run try`: the app with stand-ins, or with a stand-in before a real portal |
+| `scripts/memory.ts` | Measures the memory for [memory.md](memory.md) |
 | `electron-builder.yml` | Packages and fuses |
 | `test/unit/` | Vitest, without Electron |
 | `test/stand-in/` | A server that stands in for a Plexara, with the contract of the platform |
@@ -50,13 +57,21 @@ The app contains no copy of the portal. Each view loads it from its own system.
 
 **The main process decides, the page draws.** The app's own page gets the whole state each time it changes and sends back what the person pressed. It decides nothing, so there is one place to look for what happens.
 
-**One view for each system, always there.** The page of a system lies over the app's own page, below the tab bar, and is hidden while a screen shows. It goes on running when another tab is active, so it can count and notify.
+**One view for each system, always there.** The page of a system lies over the app's own page, below the tab bar, and is hidden while a screen shows. It goes on running when another tab is active or the window is closed, so it can count and notify. [memory.md](memory.md) says what that costs.
+
+**The app goes on without its window.** Only **Quit** ends it, and on Windows and Linux the window does too while there is no system. On macOS it is in the Dock then. Windows and Linux have an icon beside the clock, and starting the app again brings the window back everywhere.
+
+**The page of a portal has its own preload.** It belongs to the session of the system and names the addresses it is for, `/portal/` at the exact origin. The sign-in pages, the public pages of shares and the stored files are there too, and it leaves them out itself. So a second window has it, and a frame, another page of the system or the app's own page does not. The preload keeps messages few and small. The main process decides about each one, because a page that has taken over its process can send what it likes.
+
+**A notification opens in the page that is there.** The app hands its path to the page, which keeps what the person has open. When the page has no callback, or there is no page, the app loads the path. The tab keeps it until a page has loaded, also while the system does not answer or the person signs in.
 
 **A page ends with its sign-in.** When the person signs out or the system refuses, the tab ends its page and its second windows, and makes an empty page. So nothing of the system goes on behind the sign-in screen, and nothing can store something after the rest was deleted.
 
 **The app asks before it ends.** Each page with unsaved work may ask, as when a browser closes a tab. If the person stays, the tabs whose page has ended open again.
 
-**The cookie is renewed ahead of time.** It lasts 15 minutes, and the app gets a new one every ten and when the computer wakes up. When the portal asks for its sign-in page all the same, the app stops that, renews, and opens the page again. Only a refusal shows the sign-in screen, and only the person opens the browser.
+**The cookie is renewed ahead of time.** It lasts 15 minutes, and the app gets a new one every ten and when the computer wakes up. When the portal asks for its sign-in page all the same, the app stops that, renews, and opens the page again. Only a refusal shows the sign-in screen, and only the person opens the browser. `renewSession` and `signIn` of the page go the same way.
+
+**A sign-out names the computer.** The app sends its credential to `/portal/auth/desktop/end`, which works also when the cookie has ended. Only 204 says so. After any other answer, as from a system that is busy or a server on the way, the app signs out with the cookie at `/portal/auth/logout`.
 
 **The main process is one bundle.** Libraries are built into `dist/main.js`, so a package contains no `node_modules`, and what it contains can be read in one place. Everything in `package.json` is therefore a development dependency.
 

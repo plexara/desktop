@@ -10,6 +10,7 @@ const describeWith = (facts: Partial<ShellFacts>) =>
     platform: 'darwin',
     systems: [acme, other],
     phases: new Map(),
+    unread: new Map([[other.id, 3]]),
     logos: new Map([[acme.id, 'logo/1']]),
     activeId: acme.id,
     renamingId: undefined,
@@ -22,8 +23,22 @@ describe('describeShell', () => {
     const state = describeWith({ renamingId: other.id });
     expect(state.platform).toBe('darwin');
     expect(state.tabs).toEqual([
-      { id: acme.id, name: 'acme', logo: 'logo/1', isActive: true, isRenaming: false },
-      { id: other.id, name: '😀 Other', logo: 'mark.svg', isActive: false, isRenaming: true },
+      {
+        id: acme.id,
+        name: 'acme',
+        logo: 'logo/1',
+        isActive: true,
+        isRenaming: false,
+        unread: 0,
+      },
+      {
+        id: other.id,
+        name: '😀 Other',
+        logo: 'mark.svg',
+        isActive: false,
+        isRenaming: true,
+        unread: 3,
+      },
     ]);
   });
 

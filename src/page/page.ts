@@ -1,4 +1,5 @@
-import type { Problem, Screen, ShellBridge, ShellState, TabView } from '../shared/shell.ts';
+import { sayCount } from '../shared/shell.ts';
+import type { Bar, Problem, Screen, ShellBridge, ShellState, TabView } from '../shared/shell.ts';
 
 declare global {
   interface Window {
@@ -12,6 +13,10 @@ const main = find('screen');
 /** The mark of Plexara, for what has no logo of its own. */
 const mark = 'mark.svg';
 let shown: ShellState | undefined;
+/** New tabs in the place of the old ones would end it. */
+let isDragging = false;
+/** What the bar shows, without the counts. */
+let drawn = '';
 
 shell.onState((state) => {
   const before = shown;
@@ -26,16 +31,41 @@ new ResizeObserver(() => {
   if (shown?.bar === 'tabs') hideTabsThatDoNotFit(shown.tabs);
 }).observe(strip);
 
-function drawTabs({ bar, tabs, screen }: ShellState): void {
+function drawTabs(state: ShellState): void {
+  const { bar, tabs, screen } = state;
   if (strip.querySelector('input') !== null && tabs.some((tab) => tab.isRenaming)) return;
+  if (isDragging) return;
+  const drawing = JSON.stringify([
+    bar,
+    isAdding(screen),
+    tabs.map((tab) => ({ ...tab, unread: 0 })),
+  ]);
+  if (drawing === drawn) {
+    // A count changes at any moment, and a click that has begun would be lost with its button.
+    showCounts(bar, tabs);
+  } else {
+    drawn = drawing;
+    drawBar(state);
+  }
+}
+
+function drawBar({ bar, tabs, screen }: ShellState): void {
+  const focused = strip.contains(document.activeElement) ? document.activeElement : null;
+  const id = focused instanceof HTMLElement ? focused.dataset['id'] : undefined;
   const [only] = tabs;
   if (bar === 'title') {
     strip.replaceChildren(...(only === undefined ? drawAppName() : [drawTitle(only)]));
-    selectField();
-    return;
+  } else {
+    strip.replaceChildren(...drawEntries(tabs, screen));
+    hideTabsThatDoNotFit(tabs);
   }
+  if (id !== undefined) strip.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus();
+  selectField();
+}
+
+function drawEntries(tabs: readonly TabView[], screen: Screen): HTMLElement[] {
   const entries = tabs.map((tab, place) => drawTab(tab, place));
-  if (screen.kind === 'confirm' || (screen.kind === 'problem' && isAboutAdding(screen.problem))) {
+  if (isAdding(screen)) {
     entries.push(
       element('div', { className: 'tab active' }, [
         drawLogo(mark),
@@ -43,9 +73,19 @@ function drawTabs({ bar, tabs, screen }: ShellState): void {
       ]),
     );
   }
-  strip.replaceChildren(...entries);
-  hideTabsThatDoNotFit(tabs);
-  selectField();
+  return entries;
+}
+
+function isAdding(screen: Screen): boolean {
+  return screen.kind === 'confirm' || (screen.kind === 'problem' && isAboutAdding(screen.problem));
+}
+
+function showCounts(bar: Bar, tabs: readonly TabView[]): void {
+  for (const tab of tabs) {
+    const button = strip.querySelector<HTMLElement>(`[data-id="${CSS.escape(tab.id)}"]`);
+    if (button !== null) label(button, tab); // a name that is being changed has no count
+  }
+  if (bar === 'tabs') hideTabsThatDoNotFit(tabs);
 }
 
 /** The field for a new name takes the keyboard. */
@@ -62,10 +102,8 @@ function drawAppName(): HTMLElement[] {
 /** The name of the only system. A click opens the menu that a tab has. */
 function drawTitle(tab: TabView): HTMLElement {
   if (tab.isRenaming) return drawRenaming(tab, 'title');
-  const button = element('button', { type: 'button', className: 'title' }, [
-    drawLogo(tab.logo),
-    element('span', { className: 'name', textContent: tab.name }),
-  ]);
+  const button = drawButton('title', tab.id, drawLogo(tab.logo));
+  label(button, tab);
   button.ariaHasPopup = 'menu';
   for (const event of ['click', 'contextmenu']) {
     button.addEventListener(event, () => {
@@ -77,11 +115,8 @@ function drawTitle(tab: TabView): HTMLElement {
 
 function drawTab(tab: TabView, place: number): HTMLElement {
   if (tab.isRenaming) return drawRenaming(tab);
-  const button = element('button', { type: 'button', className: 'tab', title: tab.name }, [
-    drawLogo(tab.logo),
-    element('span', { className: 'name', textContent: tab.name }),
-  ]);
-  button.dataset['id'] = tab.id;
+  const button = drawButton('tab', tab.id, drawLogo(tab.logo));
+  label(button, tab);
   button.classList.toggle('active', tab.isActive);
   if (tab.isActive) button.setAttribute('aria-current', 'page');
   button.addEventListener('click', () => {
@@ -93,6 +128,11 @@ function drawTab(tab: TabView, place: number): HTMLElement {
   button.draggable = true;
   button.addEventListener('dragstart', (event) => {
     event.dataTransfer?.setData('text/x-tab', tab.id);
+    isDragging = true;
+  });
+  button.addEventListener('dragend', () => {
+    isDragging = false;
+    if (shown !== undefined) drawTabs(shown);
   });
   button.addEventListener('dragover', (event) => {
     if (event.dataTransfer?.types.includes('text/x-tab') === true) event.preventDefault();
@@ -124,6 +164,32 @@ function drawRenaming(tab: TabView, className = 'tab active'): HTMLElement {
   return element('div', { className }, [drawLogo(tab.logo), field]);
 }
 
+function describeTab({ name, unread }: Pick<TabView, 'name' | 'unread'>): string {
+  return unread === 0 ? name : `${name}, ${String(unread)} unread`;
+}
+
+/** A button of the bar. The id is what gives it the keyboard back when the bar is drawn again. */
+function drawButton(className: string, id: string, ...before: HTMLElement[]): HTMLElement {
+  const button = element('button', { type: 'button', className }, [
+    ...before,
+    element('span', { className: 'name' }),
+    element('span', { className: 'count' }),
+  ]);
+  button.dataset['id'] = id;
+  return button;
+}
+
+/** Writes the name and the count on a button of the bar, which stays the same one. */
+function label(button: HTMLElement, { name, unread }: Pick<TabView, 'name' | 'unread'>): void {
+  const [text, count] = button.querySelectorAll<HTMLElement>('.name, .count');
+  if (text === undefined || count === undefined) return;
+  text.textContent = name;
+  count.textContent = unread === 0 ? '' : sayCount(unread);
+  count.hidden = unread === 0;
+  button.title = describeTab({ name, unread });
+  button.ariaLabel = button.title;
+}
+
 /** A name stands beside every logo, so it needs no text of its own. */
 function drawLogo(address: string, className = 'logo'): HTMLElement {
   const image = element('img', { className, src: address, alt: '', draggable: false });
@@ -133,28 +199,38 @@ function drawLogo(address: string, className = 'logo'): HTMLElement {
 
 /** Puts the tabs that do not fit in a menu. The active one always stays in sight. */
 function hideTabsThatDoNotFit(tabs: readonly TabView[]): void {
-  strip.querySelector('.more')?.remove();
+  const more = strip.querySelector<HTMLElement>('.more') ?? strip.appendChild(drawMore());
   const buttons = [...strip.querySelectorAll<HTMLElement>('.tab')];
   for (const button of buttons) button.hidden = false;
-  if (strip.scrollWidth <= strip.clientWidth) return;
-  const more = element('button', { type: 'button', className: 'more', textContent: '00 more' });
-  strip.append(more);
-  const hidden: string[] = [];
+  more.classList.add('aside'); // and not hidden, which would take the keyboard from it
+  more.hidden = strip.scrollWidth <= strip.clientWidth;
+  more.classList.remove('aside');
+  if (more.hidden) return;
+  // The widest it can become, so that the tabs still fit when it is known.
+  label(more, { name: '00 more', unread: tabs.some((tab) => tab.unread > 0) ? 100 : 0 });
   for (const button of buttons.toReversed()) {
     if (strip.scrollWidth <= strip.clientWidth) break;
-    const { id } = button.dataset;
-    if (id === undefined || button.classList.contains('active')) continue;
-    button.hidden = true;
-    hidden.unshift(id);
+    const isKept = button.dataset['id'] === undefined || button.classList.contains('active');
+    button.hidden = !isKept;
   }
-  more.textContent = `${String(hidden.length)} more`;
-  more.title = tabs
-    .filter((tab) => hidden.includes(tab.id))
-    .map((tab) => tab.name)
-    .join(', ');
+  const hidden = findHidden();
+  const hiddenTabs = tabs.filter((tab) => hidden.includes(tab.id));
+  const unread = hiddenTabs.reduce((sum, tab) => sum + tab.unread, 0);
+  label(more, { name: `${String(hidden.length)} more`, unread });
+  more.title = hiddenTabs.map(describeTab).join('; ');
+}
+
+function drawMore(): HTMLElement {
+  const more = drawButton('more', 'more');
   more.addEventListener('click', () => {
-    shell.act({ do: 'more', ids: hidden });
+    shell.act({ do: 'more', ids: findHidden() });
   });
+  return more;
+}
+
+function findHidden(): string[] {
+  const hidden = strip.querySelectorAll<HTMLElement>('.tab[hidden]');
+  return [...hidden].map((tab) => tab.dataset['id'] ?? '');
 }
 
 function drawScreen(screen: Screen): void {

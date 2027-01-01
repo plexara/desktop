@@ -71,11 +71,16 @@ describe('killPage', () => {
     expect(crash).toHaveBeenCalledOnce();
   });
 
-  it('closes a page whose process ended by itself', () => {
+  it.each([
+    ['ended by itself', 'ESRCH', 0],
+    ['takes no signal', 'EPERM', 1],
+  ])('closes a page whose process %s', (_name, code, crashes) => {
     const kill = vi.fn(() => {
-      throw new Error('ESRCH');
+      throw Object.assign(new Error(code), { code });
     });
-    expect(killOn('linux', 4711, kill).kill).toHaveBeenCalledOnce();
+    const { crash } = killOn('linux', 4711, kill);
+    expect(kill).toHaveBeenCalledOnce();
+    expect(crash).toHaveBeenCalledTimes(crashes);
   });
 });
 

@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import type { PlexaraDesktop } from '../../src/shared/portal.ts';
+
 import {
   addSystem,
   catchMenus,
@@ -60,7 +62,11 @@ test('renames a tab from its menu', async ({ app, page }) => {
 
 test('moves a tab by dragging it', async ({ page }) => {
   await expect(names(page)).toHaveText(all);
-  await page.locator('.tab').nth(2).dragTo(page.locator('.tab').first());
+  // In the first moment after the start, Chromium on a busy Linux does not begin every drag: the page
+  // sees the mouse pressed and moved, and no `dragstart`. The next drag works. One in eight failed
+  // without this wait, and one in some hundred with it.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await page.locator('.tab').nth(2).dragTo(page.locator('.tab').first(), { steps: 10 });
   await expect(names(page)).toHaveText([all[2] ?? '', all[0] ?? '', all[1] ?? '']);
 });
 
@@ -72,7 +78,9 @@ test.describe('with one system', () => {
     await expect(title).toHaveText('System number 0');
     await expect(page.locator('.tab')).toHaveCount(0);
     await title.click();
-    expect(await choose(app, 'Rename…')).toEqual(['Rename…', 'Reload', '', 'Sign Out', 'Remove…']);
+    const own = process.platform === 'linux' ? ['', 'Start at Login', '', 'Quit'] : [];
+    const items = ['Rename…', 'Reload', '', 'Sign Out', 'Remove…', ...own];
+    expect(await choose(app, 'Rename…')).toEqual(items);
     await page.getByLabel('Name of the tab').fill('Our data');
     await page.getByLabel('Name of the tab').press('Enter');
     await expect(title).toHaveText('Our data');
@@ -103,6 +111,49 @@ test.describe('with more tabs than fit', () => {
     expect(listed).toHaveLength(14 - shown);
     await expect(page.getByRole('heading')).toHaveText('Sign in to System number 13');
     await expect(page.locator('.tab.active')).toBeVisible();
+  });
+
+  test('counts in the menu, and takes a click meanwhile', async ({ app, page, acme }) => {
+    const portal = await addSystem(app, page, acme);
+    const count = (unread: number) =>
+      portal.evaluate((value) => {
+        const { plexaraDesktop } = globalThis as unknown as { plexaraDesktop: PlexaraDesktop };
+        plexaraDesktop.setUnread(value);
+      }, unread);
+    await page.locator('.tab').first().click();
+    const more = page.locator('.more');
+    await expect(more).toHaveAccessibleName(/^\d+ more$/);
+    await more.focus();
+    await count(3);
+    await expect(more).toHaveAccessibleName(/^\d+ more, 3 unread$/);
+    await expect(more).toBeFocused();
+    const box = await more.boundingBox();
+    if (box === null) throw new Error('there is no such button');
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await count(4);
+    await expect(more.locator('.count')).toHaveText('4');
+    await page.mouse.up();
+    await choose(app, 'ACME (4)');
+    await expect(page.locator('.tab.active .name')).toHaveText('ACME');
+  });
+});
+
+test.describe('with no system', () => {
+  test.use({ count: 0 });
+
+  test('ends with its window, except in the Dock of macOS', async ({ app, page }) => {
+    await expect(page.getByRole('heading')).toHaveText('Add your first system');
+    const ended = app.waitForEvent('close').then(() => true);
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.close();
+    });
+    if (process.platform !== 'darwin') {
+      expect(await ended).toBe(true);
+      return;
+    }
+    const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+    await expect.poll(windows).toBe(0);
   });
 });
 
@@ -137,7 +188,6 @@ test('takes the links of macOS, and comes back when the computer or the person d
   await app.evaluate(({ powerMonitor }) => powerMonitor.emit('resume'));
   await expect.poll(count).toBe(before + 1);
 
-  test.skip(process.platform !== 'darwin', 'elsewhere the app ends with its window');
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0]?.close();
   });

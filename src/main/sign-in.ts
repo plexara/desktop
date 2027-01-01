@@ -91,16 +91,33 @@ export class SignIn {
   async end(): Promise<void> {
     this.cancel();
     await this.#inTurn(async () => {
-      if (!this.isSignedIn) return;
-      await this.#options
-        .fetch(`${this.#options.origin}/portal/auth/logout`, {
-          credentials: 'include',
-          redirect: 'error', // where it leads is for a browser
-          signal: AbortSignal.timeout(5000),
-        })
-        .catch(() => undefined);
+      const credential = this.#options.credential.get();
+      if (credential === undefined) return;
+      if (!(await this.#endByCredential(credential))) await this.#endByCookie();
       await this.#forget();
     });
+  }
+
+  /**
+   * Also when the cookie has ended. Only 204 says that it worked. Anything else can be a server on
+   * the way, or a system that is busy.
+   */
+  async #endByCredential(credential: string): Promise<boolean> {
+    try {
+      return (await this.#post('end', { credential }, 5000)).status === 204;
+    } catch {
+      return false;
+    }
+  }
+
+  async #endByCookie(): Promise<void> {
+    const address = `${this.#options.origin}/portal/auth/logout`;
+    const options = {
+      credentials: 'include',
+      redirect: 'error', // where it leads is for a browser
+      signal: AbortSignal.timeout(5000),
+    } as const;
+    await this.#options.fetch(address, options).catch(() => undefined);
   }
 
   /** Waits for a request that would leave a new credential. */
@@ -111,17 +128,7 @@ export class SignIn {
   async #exchange(route: string, body: Record<string, string>): Promise<Outcome> {
     let credential: unknown;
     try {
-      const answer = await this.#options.fetch(
-        `${this.#options.origin}/portal/auth/desktop/${route}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Plexara-Desktop': '1' },
-          body: JSON.stringify(body),
-          credentials: 'include',
-          redirect: 'error',
-          signal: AbortSignal.timeout(patience),
-        },
-      );
+      const answer = await this.#post(route, body, patience);
       if (answer.status === 401) return 'refused';
       if (!answer.ok) return 'unreachable';
       credential = (await readAnswer(answer))?.['credential'];
@@ -132,6 +139,18 @@ export class SignIn {
     // On a full disk the sign-in lasts until the app ends.
     await this.#options.credential.set(credential).catch(() => undefined);
     return 'done';
+  }
+
+  /** In a way that a form on another page cannot. */
+  #post(route: string, body: Record<string, string>, wait: number): Promise<Response> {
+    return this.#options.fetch(`${this.#options.origin}/portal/auth/desktop/${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Plexara-Desktop': '1' },
+      body: JSON.stringify(body),
+      credentials: 'include',
+      redirect: 'error',
+      signal: AbortSignal.timeout(wait),
+    });
   }
 
   /** On a full disk it is gone until the next start, where the system refuses it. */

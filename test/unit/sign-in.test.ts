@@ -46,6 +46,18 @@ async function confirm(address: string) {
   return { state: link.searchParams.get('state') ?? '', code: link.searchParams.get('code') ?? '' };
 }
 
+/** Keeps the cookie, as the storage of a system does. */
+function fetchWithCookies(): SignInOptions['fetch'] {
+  let cookie = '';
+  return async (address, init) => {
+    const request = new Request(address, init);
+    request.headers.set('cookie', cookie);
+    const answer = await fetch(request);
+    cookie = answer.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+    return answer;
+  };
+}
+
 describe('SignIn', () => {
   it('signs in with the code of the browser, and names this computer', async () => {
     const signIn = createSignIn();
@@ -160,20 +172,79 @@ describe('SignIn', () => {
     expect(await createSignIn({ credential, fetch }).renew()).toBe('done');
   });
 
+  it('ends the sign-in at the system, also when its cookie has ended', async () => {
+    for (const hasCookie of [true, false]) {
+      const signIn = createSignIn({ fetch: fetchWithCookies() });
+      await signIn.finish((await confirm(signIn.start())).code);
+      expect(acme.devices.size).toBe(1);
+      if (!hasCookie) acme.expireCookies();
+      acme.requests.length = 0;
+      await signIn.end();
+      expect(acme.requests).toEqual(['POST /portal/auth/desktop/end']);
+      expect(acme.devices.size).toBe(0);
+      expect(stored).toBeUndefined();
+    }
+  });
+
+  it('gives the credential to its system only, and follows nothing', async () => {
+    stored = 'one';
+    const fetch = vi.fn<SignInOptions['fetch']>(() =>
+      Promise.resolve(new Response(null, { status: 204 })),
+    );
+    await createSignIn({ fetch }).end();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      `${acme.origin}/portal/auth/desktop/end`,
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Plexara-Desktop': '1' },
+        body: '{"credential":"one"}',
+        redirect: 'error',
+      }),
+    );
+    expect(stored).toBeUndefined();
+  });
+
+  it('signs out with the cookie when the system does not say that it knows', async () => {
+    acme.routes['POST /portal/auth/desktop/end'] = (_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html>');
+    };
+    const signIn = createSignIn({ fetch: fetchWithCookies() });
+    await signIn.finish((await confirm(signIn.start())).code);
+    acme.requests.length = 0;
+    await signIn.end();
+    expect(acme.requests).toEqual(['POST /portal/auth/desktop/end', 'GET /portal/auth/logout']);
+    expect(acme.devices.size).toBe(0);
+    expect(stored).toBeUndefined();
+  });
+
+  it.each([200, 202, 401, 404, 429, 503])('does not take %i for a sign-out', async (status) => {
+    stored = 'one';
+    const fetch = vi.fn<SignInOptions['fetch']>(() =>
+      Promise.resolve(new Response(null, { status })),
+    );
+    await createSignIn({ fetch }).end();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenLastCalledWith(
+      `${acme.origin}/portal/auth/logout`,
+      expect.objectContaining({ credentials: 'include', redirect: 'error' }),
+    );
+    expect(stored).toBeUndefined();
+  });
+
   it('signs out here also when the system cannot be told', async () => {
     stored = 'one';
     const fetch = vi.fn<SignInOptions['fetch']>(() => Promise.reject(new Error('net::ERR_FAILED')));
     const signIn = createSignIn({ fetch });
     const state = new URL(signIn.start()).searchParams.get('state') ?? '';
     await signIn.end();
-    expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      `${acme.origin}/portal/auth/logout`,
-      expect.objectContaining({ credentials: 'include', redirect: 'error' }),
-    );
+    expect(fetch.mock.calls.map(([address]) => new URL(address).pathname)).toEqual([
+      '/portal/auth/desktop/end',
+      '/portal/auth/logout',
+    ]);
     expect(stored).toBeUndefined();
     expect(signIn.expects(state)).toBe(false);
     await signIn.end();
-    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it('does not bring a sign-in back with a renewal that was running', async () => {

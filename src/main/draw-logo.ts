@@ -21,9 +21,15 @@ const emptyPage = () =>
     },
   });
 
-/** An image that took over the page could answer with one that is too large to unpack. */
-function isSmall(data: Buffer): boolean {
-  if (data.length < 24) return false;
+/** How every PNG begins: its signature, and the length and name of the part with its size. */
+const pngStart = Buffer.from('\x89PNG\r\n\x1a\n\0\0\0\rIHDR', 'latin1');
+
+/**
+ * An image that took over the page could answer with one that is too large to unpack, or of another
+ * type, because Chromium goes by the content.
+ */
+function isSmallPng(data: Buffer): boolean {
+  if (data.length < 24 || !data.subarray(0, 16).equals(pngStart)) return false;
   const largest = Math.max(data.readUInt32BE(16), data.readUInt32BE(20)); // width and height
   return largest <= Number(side);
 }
@@ -77,5 +83,5 @@ export async function drawLogo(logo: Logo): Promise<Logo | undefined> {
   const bytes = typeof drawn === 'string' ? png.exec(drawn)?.[1] : undefined;
   if (bytes === undefined) return undefined;
   const drawnData = Buffer.from(bytes, 'base64');
-  return isSmall(drawnData) ? { type: 'image/png', data: drawnData } : undefined;
+  return isSmallPng(drawnData) ? { type: 'image/png', data: drawnData } : undefined;
 }

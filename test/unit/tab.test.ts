@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { confineEverything } from '../../src/main/confine.ts';
 import { Tab } from '../../src/main/tab.ts';
 import type { Outcome, SignIn } from '../../src/main/sign-in.ts';
+import { portalChannels } from '../../src/shared/portal.ts';
 import { FakeContents, net, resetElectron, WebContentsView } from './electron.ts';
 
 vi.mock('electron', () => import('./electron.ts'));
@@ -35,10 +36,12 @@ function createTab(isSignedIn = true) {
   const onView = vi.fn();
   const onChange = vi.fn();
   const openOutside = vi.fn();
+  const alerts = { show: vi.fn(), clear: vi.fn() };
   const tab = new Tab({
     system: { id: 'a', origin, name: 'ACME' },
     session: session as unknown as Session,
     signIn: signIn as unknown as SignIn,
+    alerts,
     onChange,
     onView,
     openOutside,
@@ -47,7 +50,15 @@ function createTab(isSignedIn = true) {
   const contents = tab.contents as unknown as FakeContents;
   const login = (query = '', page: unknown = contents) =>
     tab.mayOpen(new URL(`${origin}/portal/auth/login${query}`), page as Electron.WebContents);
-  return { tab, signIn, session, onChange, onView, openOutside, contents, login };
+  return { tab, signIn, session, alerts, onChange, onView, openOutside, contents, login };
+}
+
+/** Has the system refuse the next renewal, after which the sign-in is gone. */
+function refuse(signIn: ReturnType<typeof createTab>['signIn']): void {
+  signIn.renew.mockImplementationOnce(() => {
+    signIn.isSignedIn = false;
+    return Promise.resolve('refused');
+  });
 }
 
 /** Lets what is waiting go on, without time passing. */
@@ -133,6 +144,15 @@ describe('Tab', () => {
     expect(tab.phase).toEqual({ kind: 'signed-out' });
     await vi.advanceTimersByTimeAsync(60 * minute);
     expect(signIn.renew).toHaveBeenCalledTimes(4);
+  });
+
+  it('renews in time also when the person goes from page to page', async () => {
+    const { tab, signIn, contents } = createTab();
+    await tab.open();
+    await vi.advanceTimersByTimeAsync(9 * minute);
+    contents.emit('did-navigate', {}, `${origin}/portal/a`, 200);
+    await vi.advanceTimersByTimeAsync(minute);
+    expect(signIn.renew).toHaveBeenCalledTimes(2);
   });
 
   it('says why it cannot open, and tries again by itself', async () => {
@@ -430,6 +450,60 @@ describe('Tab', () => {
     expect(openNext({ url: `${origin}/portal/` })).toEqual({ action: 'deny' });
   });
 
+  it('opens no window for a page that asks for its end again and again', async () => {
+    const app = new EventEmitter();
+    confineEverything(app as App);
+    const { tab, signIn, contents, alerts } = createTab();
+    app.emit('web-contents-created', {}, contents);
+    await tab.open();
+    const second = new FakeContents();
+    app.emit('web-contents-created', {}, second);
+    tab.adopt(second as unknown as Electron.WebContents);
+    void second.loadURL(`${origin}/portal/`);
+    const openFrom = (page: FakeContents) =>
+      (page.setWindowOpenHandler.mock.lastCall?.[0] as (details: object) => object)({
+        url: `${origin}/portal/`,
+      });
+    const end = (page: FakeContents) =>
+      tab.mayOpen(new URL(`${origin}/portal/auth/logout`), page as unknown as Electron.WebContents);
+    expect(end(second)).toBe(false);
+    expect(end(second)).toBe(false); // now one of the two has nothing left to wait for
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(second.isDestroyed()).toBe(false);
+    expect(openFrom(second)).toEqual({ action: 'deny' });
+    expect(openFrom(contents)).toEqual({ action: 'deny' });
+    second.say(portalChannels.unread, 7);
+    second.say(portalChannels.alert, { id: '1', title: 'Ana', body: '', path: '/portal/' });
+    expect(tab.unread).toBe(0);
+    expect(alerts.show).not.toHaveBeenCalled();
+    expect(end(contents)).toBe(false); // the one before, which says nothing about the tab now
+    await settle();
+    expect(signIn.end).toHaveBeenCalledTimes(2);
+    expect(tab.phase).toEqual({ kind: 'signed-out' });
+  });
+
+  it('opens nothing while the sign-in ends, and says once that it has', async () => {
+    const { tab, signIn, session } = createTab();
+    await tab.open();
+    const clearing = Promise.withResolvers<undefined>();
+    session.clearData.mockReturnValueOnce(clearing.promise);
+    const first = tab.signOut();
+    await tab.openPath('/portal/x'); // a notification that was clicked just before
+    await settle();
+    const next = tab.contents as unknown as FakeContents;
+    expect(next.loadURL).not.toHaveBeenCalled();
+    expect(signIn.renew).toHaveBeenCalledOnce();
+    await tab.signOut();
+    expect(tab.phase).toEqual({ kind: 'loading' }); // the first one still deletes
+    clearing.resolve(undefined);
+    await first;
+    expect(tab.phase).toEqual({ kind: 'signed-out' });
+    await tab.open();
+    expect((tab.contents as unknown as FakeContents).loadURL).toHaveBeenCalledOnce();
+  });
+
   it('does not wait long for many pages that hang', async () => {
     const { tab } = createTab();
     await tab.open();
@@ -596,7 +670,11 @@ describe('Tab', () => {
 
   it('answers a second window in that window', async () => {
     const { tab, signIn, contents, login } = createTab();
-    const second = new FakeContents();
+    const adopt = (contents: FakeContents) => {
+      tab.adopt(contents as unknown as Electron.WebContents);
+      return contents;
+    };
+    const second = adopt(new FakeContents());
     login(); // the tab asked just before, which is not about the second window
     await settle();
     expect(login('?return_to=%2Fportal%2Fb', second)).toBe(false);
@@ -604,7 +682,7 @@ describe('Tab', () => {
     expect(second.loadURL).toHaveBeenCalledExactlyOnceWith(`${origin}/portal/b`);
     expect(contents.loadURL).toHaveBeenCalledOnce();
     signIn.renew.mockResolvedValue('unreachable');
-    const third = new FakeContents();
+    const third = adopt(new FakeContents());
     login('', third);
     await settle();
     expect(third.loadURL).not.toHaveBeenCalled();
@@ -613,12 +691,24 @@ describe('Tab', () => {
     expect(second.loadURL).toHaveBeenCalledOnce();
     expect(tab.phase).toEqual({ kind: 'open' });
     signIn.renew.mockResolvedValue('done');
-    const fourth = new FakeContents();
+    const fourth = adopt(new FakeContents());
     login('', fourth);
     fourth.close();
     await settle();
     expect(fourth.loadURL).not.toHaveBeenCalled();
   });
+
+  it.each(['/portal/%61uth/', '/portal//auth/', '/portal/auth%2f'])(
+    'knows the sign-in pages also as %s',
+    async (path) => {
+      const { tab, signIn } = createTab();
+      expect(tab.mayOpen(new URL(`${path}login`, origin), tab.contents)).toBe(false);
+      expect(signIn.renew).toHaveBeenCalledOnce();
+      expect(tab.mayOpen(new URL(`${path}logout`, origin), tab.contents)).toBe(false);
+      await settle();
+      expect(signIn.end).toHaveBeenCalledOnce();
+    },
+  );
 
   it('lets the other pages of the system open', () => {
     const { tab } = createTab();
@@ -728,6 +818,29 @@ describe('Tab', () => {
     expect(signIn.renew).toHaveBeenCalledTimes(3);
   });
 
+  it('asks anew after sleep, in which the clock can stand still', async () => {
+    const { tab, signIn, contents } = createTab();
+    await tab.open();
+    const renewal = Promise.withResolvers<Outcome>();
+    signIn.renew.mockReturnValue(renewal.promise);
+    void tab.wake();
+    const answer = contents.ask(portalChannels.renew);
+    renewal.resolve('unreachable');
+    expect(await answer).toBe(false);
+  });
+
+  it('opens again after a fault in the middle of a sign-out', async () => {
+    const { tab, onChange, contents } = createTab();
+    await tab.open();
+    onChange.mockImplementationOnce(() => {
+      throw new Error('a fault');
+    });
+    await expect(tab.signOut()).rejects.toThrow('a fault');
+    contents.loadURL.mockClear();
+    await tab.open();
+    expect(contents.loadURL).toHaveBeenCalledOnce();
+  });
+
   it('does nothing more after it is closed', async () => {
     const { tab, signIn, contents, onChange } = createTab();
     await tab.open();
@@ -742,5 +855,402 @@ describe('Tab', () => {
     expect(contents.loadURL).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
     expect(signIn.renew).toHaveBeenCalledOnce();
+  });
+});
+
+describe('what the page of a portal asks', () => {
+  const alert = { id: '1', title: 'Ana', body: 'Hello', path: '/portal/inbox' };
+
+  /** A tab that shows the portal, with a second window. */
+  async function openTab() {
+    const made = createTab();
+    await made.tab.open();
+    const second = new FakeContents();
+    made.tab.adopt(second as unknown as Electron.WebContents);
+    void second.loadURL(`${origin}/portal/b`);
+    second.loadURL.mockClear();
+    made.contents.loadURL.mockClear();
+    made.signIn.renew.mockClear();
+    made.onChange.mockClear();
+    made.alerts.clear.mockClear();
+    return { ...made, second };
+  }
+
+  it('counts what the page of the tab says, and not a second window', async () => {
+    const { tab, contents, second, onChange } = await openTab();
+    expect(tab.unread).toBe(0);
+    contents.say(portalChannels.unread, 3);
+    expect(tab.unread).toBe(3);
+    contents.say(portalChannels.unread, 3);
+    expect(onChange).toHaveBeenCalledOnce();
+    second.say(portalChannels.unread, 0); // as it does while it begins
+    expect(tab.unread).toBe(3);
+  });
+
+  it('shows a notification', async () => {
+    const { contents, second, alerts } = await openTab();
+    contents.say(portalChannels.alert, alert);
+    second.say(portalChannels.alert, { ...alert, id: '2' });
+    expect(alerts.show.mock.calls).toEqual([[alert], [{ ...alert, id: '2' }]]);
+  });
+
+  it.each(['signs out', 'is refused', 'is removed'] as const)(
+    'counts and shows nothing any more when it %s',
+    async (way) => {
+      const { tab, contents, second, signIn, alerts } = await openTab();
+      contents.say(portalChannels.unread, 3);
+      contents.isUnsaved = true;
+      let whileEnding: number[] = [];
+      second.close.mockImplementationOnce(() => {
+        for (const page of [contents, second]) {
+          page.say(portalChannels.unread, 5); // the last word of a page
+          page.say(portalChannels.alert, alert);
+        }
+        whileEnding = [tab.unread, alerts.show.mock.calls.length];
+        second.emit('destroyed');
+      });
+      signIn.renew.mockResolvedValueOnce('refused');
+      const ending = {
+        'signs out': () => tab.signOut(),
+        'is refused': () => tab.wake(),
+        'is removed': () => {
+          tab.close();
+          return settle();
+        },
+      };
+      await Promise.all([ending[way](), settle()]);
+      expect(whileEnding).toEqual([way === 'is removed' ? 3 : 0, 0]);
+      expect(alerts.clear).toHaveBeenCalledOnce();
+      contents.say(portalChannels.unread, 7); // one that has ended is not heard
+      expect(tab.unread).toBe(way === 'is removed' ? 3 : 0);
+    },
+  );
+
+  it('takes the notifications away with the app', async () => {
+    const { tab, contents, alerts } = await openTab();
+    contents.isUnsaved = true;
+    expect(await tab.leave()).toBe(false);
+    expect(alerts.clear).not.toHaveBeenCalled(); // the person stays, and so do they
+    contents.isUnsaved = false;
+    expect(await tab.leave()).toBe(true);
+    expect(alerts.clear).toHaveBeenCalledOnce();
+  });
+
+  it('hands the path of a notification to the page that takes it', async () => {
+    const { tab, contents } = await openTab();
+    contents.say(portalChannels.listen);
+    await tab.openPath('/portal/inbox');
+    expect(contents.send).toHaveBeenCalledExactlyOnceWith(portalChannels.open, '/portal/inbox');
+    expect(contents.loadURL).not.toHaveBeenCalled();
+  });
+
+  it('opens the path itself when no page takes it', async () => {
+    const { tab, contents, second, signIn } = await openTab();
+    second.say(portalChannels.listen); // it opens in the tab
+    await tab.openPath('/portal/a');
+    expect(contents.loadURL).toHaveBeenLastCalledWith(`${origin}/portal/a`);
+    contents.say(portalChannels.listen);
+    contents.emit('did-navigate', {}, `${origin}/portal/`, 200); // the page before took it
+    await tab.openPath('/portal/b');
+    expect(contents.loadURL).toHaveBeenLastCalledWith(`${origin}/portal/b`);
+    contents.say(portalChannels.listen);
+    contents.emit('render-process-gone', {}, { reason: 'crashed' });
+    await tab.openPath('/portal/c');
+    expect(contents.loadURL).toHaveBeenLastCalledWith(`${origin}/portal/c`);
+    contents.say(portalChannels.listen);
+    contents.close();
+    await tab.openPath('/portal/d');
+    const next = tab.contents as unknown as FakeContents;
+    expect(next.loadURL).toHaveBeenLastCalledWith(`${origin}/portal/d`);
+    expect(contents.send).not.toHaveBeenCalled();
+    expect(signIn.renew).toHaveBeenCalledTimes(4);
+  });
+
+  it('opens nothing in a tab that has ended', async () => {
+    for (const way of ['with the app', 'alone']) {
+      const { tab, contents, signIn } = await openTab();
+      contents.say(portalChannels.listen);
+      if (way === 'alone') tab.close();
+      else await tab.leave();
+      await tab.openPath('/portal/a');
+      expect(contents.send).not.toHaveBeenCalled();
+      expect(signIn.renew).not.toHaveBeenCalled();
+    }
+  });
+
+  it('gets a new cookie, and asks the system once for many who ask', async () => {
+    const { contents, second, signIn } = await openTab();
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(await contents.ask(portalChannels.renew)).toBe(true); // the one of the start
+    expect(signIn.renew).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await contents.ask(portalChannels.renew)).toBe(true);
+    expect(await second.ask(portalChannels.renew)).toBe(true);
+    expect(signIn.renew).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(10 * minute - 1);
+    expect(signIn.renew).toHaveBeenCalledOnce(); // the timer began again
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signIn.renew).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks the system when there was no renewal yet', async () => {
+    const { tab, signIn } = createTab();
+    const second = new FakeContents();
+    tab.adopt(second as unknown as Electron.WebContents);
+    void second.loadURL(`${origin}/portal/`);
+    expect(await second.ask(portalChannels.renew)).toBe(true);
+    expect(signIn.renew).toHaveBeenCalledOnce();
+  });
+
+  it('says no when there is no new cookie, and shows the sign-in when it is refused', async () => {
+    const { tab, contents, signIn } = await openTab();
+    await vi.advanceTimersByTimeAsync(minute);
+    signIn.renew.mockResolvedValueOnce('unreachable');
+    expect(await contents.ask(portalChannels.renew)).toBe(false);
+    expect(tab.phase).toEqual({ kind: 'open' });
+    signIn.renew.mockClear();
+    await vi.advanceTimersByTimeAsync(999);
+    for (let count = 0; count < 50; count += 1) {
+      expect(await contents.ask(portalChannels.renew)).toBe(false);
+    }
+    expect(signIn.renew).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    refuse(signIn);
+    const answer = contents.ask(portalChannels.renew);
+    await settle();
+    expect(await answer).toBe(false);
+    expect(tab.phase).toEqual({ kind: 'signed-out' });
+  });
+
+  it('tries to open a page again also after a second window had its cookie renewed', async () => {
+    const { tab, contents, second } = await openTab();
+    contents.emit('did-fail-load', {}, -105, '', '', true);
+    await vi.advanceTimersByTimeAsync(minute / 2 - 10);
+    expect(await second.ask(portalChannels.renew)).toBe(true);
+    expect(tab.phase).toEqual({ kind: 'problem', problem: 'unreachable' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(tab.phase).toEqual({ kind: 'open' });
+  });
+
+  it('signs in without the browser when it can, and comes back to the same page', async () => {
+    const { tab, contents, signIn, openOutside } = await openTab();
+    contents.url = `${origin}/portal/assets?a=1#b`;
+    contents.say(portalChannels.signIn, true);
+    await settle();
+    expect(signIn.renew).toHaveBeenCalledOnce();
+    expect(contents.loadURL).toHaveBeenCalledExactlyOnceWith(`${origin}/portal/assets?a=1#b`);
+    expect(tab.phase).toEqual({ kind: 'open' });
+    expect(openOutside).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the person pressed something', true, 'waiting', 1],
+    ['the page wants it by itself', false, 'signed-out', 0],
+  ] as const)('opens the browser only when %s', async (_case, isPressed, kind, count) => {
+    for (const place of ['contents', 'second'] as const) {
+      const made = await openTab();
+      refuse(made.signIn);
+      made[place].say(portalChannels.signIn, isPressed);
+      await settle();
+      expect(made.tab.phase).toEqual({ kind });
+      expect(made.openOutside).toHaveBeenCalledTimes(count);
+    }
+  });
+
+  it('opens no browser when the system does not answer', async () => {
+    const { tab, contents, signIn, openOutside } = await openTab();
+    signIn.renew.mockResolvedValue('unreachable');
+    contents.say(portalChannels.signIn, true);
+    await settle();
+    expect(tab.phase).toEqual({ kind: 'problem', problem: 'unreachable' });
+    // The page behind the message goes on asking. The person is still signed in.
+    contents.say(portalChannels.signIn, false);
+    await settle();
+    expect(tab.phase).toEqual({ kind: 'problem', problem: 'unreachable' });
+    expect(signIn.renew).toHaveBeenCalledOnce();
+    expect(openOutside).not.toHaveBeenCalled();
+  });
+
+  it('opens the browser once when the person is faster than the end of the page', async () => {
+    const { tab, contents, signIn, openOutside } = await openTab();
+    contents.close.mockImplementation(() => undefined); // it hangs
+    refuse(signIn);
+    contents.say(portalChannels.signIn, true);
+    await settle();
+    expect(tab.phase).toEqual({ kind: 'signed-out' });
+    tab.startSignIn();
+    await vi.advanceTimersByTimeAsync(minute);
+    expect(openOutside).toHaveBeenCalledOnce();
+    expect(tab.phase).toEqual({ kind: 'waiting' });
+  });
+
+  it('opens no browser while the sign-in is still good', async () => {
+    const { tab, contents, openOutside } = await openTab();
+    contents.say(portalChannels.signIn, true);
+    await settle();
+    await vi.advanceTimersByTimeAsync(minute / 2);
+    contents.say(portalChannels.signIn, true); // the new cookie did not help
+    await settle();
+    expect(tab.phase).toEqual({ kind: 'signed-out' });
+    expect(openOutside).not.toHaveBeenCalled();
+  });
+});
+
+describe('the path that is to open', () => {
+  /** A tab whose page takes the paths of notifications. */
+  async function openTab() {
+    const made = createTab();
+    await made.tab.open();
+    made.contents.say(portalChannels.listen);
+    made.contents.loadURL.mockClear();
+    return made;
+  }
+
+  /** Has the next renewal wait, and gives what ends it. */
+  function holdRenewal({ signIn }: ReturnType<typeof createTab>) {
+    let finish: (outcome: Outcome) => void = () => undefined;
+    const renewal = new Promise<Outcome>((resolve) => (finish = resolve));
+    signIn.renew.mockReturnValueOnce(renewal).mockReturnValueOnce(renewal);
+    return async (outcome: Outcome) => {
+      finish(outcome);
+      await settle();
+      signIn.renew.mockReset().mockResolvedValue('done');
+    };
+  }
+
+  it('is kept while the system does not answer', async () => {
+    const { tab, contents, signIn } = await openTab();
+    contents.emit('did-fail-load', {}, -105, '', '', true);
+    signIn.renew.mockResolvedValueOnce('unreachable');
+    await tab.openPath('/portal/inbox?item=7');
+    contents.loadURL.mockImplementationOnce(() => {
+      contents.emit('did-fail-load', {}, -105, '', '', true);
+      return Promise.resolve();
+    });
+    await vi.advanceTimersByTimeAsync(minute);
+    expect(contents.loadURL.mock.calls).toEqual([
+      [`${origin}/portal/inbox?item=7`],
+      [`${origin}/portal/inbox?item=7`],
+    ]);
+    expect(tab.phase).toEqual({ kind: 'open' });
+    contents.emit('did-fail-load', {}, -105, '', '', true);
+    await tab.open(); // it has been open, so this one begins at the start
+    expect(contents.loadURL).toHaveBeenLastCalledWith(`${origin}/portal/`);
+  });
+
+  it('is kept over a page that a server on the way answers with', async () => {
+    const { tab, contents } = await openTab();
+    contents.emit('did-navigate', {}, `${origin}/portal/`, 502);
+    contents.loadURL.mockImplementationOnce((url) => {
+      contents.emit('did-navigate', {}, url, 502);
+      return Promise.resolve();
+    });
+    await tab.openPath('/portal/a');
+    await tab.reload();
+    expect(contents.loadURL.mock.calls).toEqual([[`${origin}/portal/a`], [`${origin}/portal/a`]]);
+  });
+
+  it('is kept over a sign-in, and not over a sign-out', async () => {
+    const { tab, signIn } = await openTab();
+    const page = () => tab.contents as unknown as FakeContents;
+    page().emit('did-fail-load', {}, -105, '', '', true);
+    refuse(signIn);
+    await Promise.all([tab.openPath('/portal/a'), settle()]);
+    expect(tab.phase).toEqual({ kind: 'signed-out' });
+    signIn.isSignedIn = true;
+    await tab.finishSignIn('code');
+    expect(page().loadURL).toHaveBeenLastCalledWith(`${origin}/portal/a`);
+    page().emit('did-fail-load', {}, -105, '', '', true);
+    signIn.renew.mockResolvedValueOnce('unreachable');
+    await tab.openPath('/portal/b');
+    await Promise.all([tab.signOut(), settle()]);
+    await tab.finishSignIn('code');
+    expect(page().loadURL).toHaveBeenLastCalledWith(`${origin}/portal/`);
+  });
+
+  it.each(['before', 'after'] as const)(
+    'is not lost when it is clicked %s a page asks for a sign-in',
+    async (when) => {
+      const made = await openTab();
+      const { tab, contents } = made;
+      const click = () => void tab.openPath('/portal/inbox?item=7');
+      const ask = () => {
+        contents.say(portalChannels.signIn, false);
+      };
+      contents.emit('did-navigate', {}, `${origin}/portal/assets`, 200);
+      const finish = holdRenewal(made);
+      if (when === 'before') click();
+      else ask();
+      await settle();
+      contents.emit('did-navigate', {}, `${origin}/portal/assets/1`, 200); // it goes on meanwhile
+      contents.say(portalChannels.listen);
+      if (when === 'before') ask();
+      else click();
+      await settle();
+      await finish('done');
+      expect(contents.send).not.toHaveBeenCalled();
+      expect(contents.loadURL).toHaveBeenCalledExactlyOnceWith(`${origin}/portal/inbox?item=7`);
+      contents.say(portalChannels.listen);
+      await tab.openPath('/portal/b'); // now there is a page that stays
+      expect(contents.send).toHaveBeenCalledExactlyOnceWith(portalChannels.open, '/portal/b');
+    },
+  );
+
+  it('is forgotten when the page comes by itself after a problem', async () => {
+    const { tab, contents, signIn } = await openTab();
+    contents.emit('did-fail-load', {}, -105, '', '', true);
+    signIn.renew.mockResolvedValueOnce('unreachable');
+    await tab.openPath('/portal/a');
+    contents.emit('did-navigate', {}, `${origin}/portal/`, 200);
+    contents.say(portalChannels.listen);
+    await tab.openPath('/portal/b');
+    expect(contents.send).toHaveBeenCalledExactlyOnceWith(portalChannels.open, '/portal/b');
+  });
+
+  it('is given up when the person keeps what is not saved in the page', async () => {
+    const { tab, contents } = await openTab();
+    contents.emit('did-navigate', {}, `${origin}/portal/a`, 200); // it does not take the path itself
+    const second = new FakeContents();
+    contents.loadURL.mockImplementation(() => Promise.resolve());
+    await tab.openPath('/portal/b');
+    tab.stay(second as unknown as Electron.WebContents); // says nothing about the tab
+    contents.emit('did-stop-loading');
+    expect(tab.phase).toEqual({ kind: 'problem', problem: 'unreachable' });
+    tab.stay(tab.contents); // nothing was about to open
+    expect(tab.phase).toEqual({ kind: 'problem', problem: 'unreachable' });
+    await tab.open();
+    expect(tab.phase).toEqual({ kind: 'loading' });
+    tab.stay(tab.contents);
+    contents.emit('did-stop-loading');
+    expect(tab.phase).toEqual({ kind: 'open' });
+    contents.say(portalChannels.listen);
+    await tab.openPath('/portal/c');
+    expect(contents.send).toHaveBeenCalledExactlyOnceWith(portalChannels.open, '/portal/c');
+  });
+
+  it('is loaded anew when it differs from the page only after its #', async () => {
+    const made = await openTab();
+    const { tab, contents } = made;
+    contents.emit('did-navigate', {}, `${origin}/portal/a`, 200);
+    const finish = holdRenewal(made);
+    void tab.openPath('/portal/a#a');
+    contents.emit('did-navigate-in-page', {}, `${origin}/portal/a#a`, true); // before it is loaded
+    expect(contents.reload).not.toHaveBeenCalled();
+    await finish('done');
+    const stay = (url: string) => {
+      contents.emit('did-navigate-in-page', {}, url, false); // a frame
+      contents.emit('did-navigate-in-page', {}, `${origin}/portal/a#other`, true); // the page itself
+      expect(contents.reload).not.toHaveBeenCalled();
+      contents.emit('did-navigate-in-page', {}, url, true);
+      return Promise.resolve();
+    };
+    contents.loadURL.mockImplementationOnce(stay);
+    await tab.openPath('/portal/a#b');
+    expect(contents.reload).toHaveBeenCalledOnce();
+    contents.emit('did-navigate', {}, `${origin}/portal/a#b`, 200);
+    contents.emit('did-stop-loading');
+    expect(tab.phase).toEqual({ kind: 'open' });
+    contents.emit('did-navigate-in-page', {}, `${origin}/portal/a#b`, true); // a link in the page
+    expect(contents.reload).toHaveBeenCalledOnce();
   });
 });

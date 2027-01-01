@@ -1,9 +1,12 @@
 import { net, WebContentsView } from 'electron';
 import type { Session, WebContents, WindowOpenHandlerResponse } from 'electron';
 
+import { portalChannels, portalHome, readPath } from '../shared/portal.ts';
 import type { Problem } from '../shared/shell.ts';
+import type { Alerts } from './alerts.ts';
 import { permitPage } from './confine.ts';
 import { endPage, leavePage } from './page-end.ts';
+import { hearPortal, readPortalPath } from './portal-messages.ts';
 import type { SignIn } from './sign-in.ts';
 import type { System } from './systems.ts';
 
@@ -14,6 +17,7 @@ export interface TabOptions {
   system: System;
   session: Session;
   signIn: SignIn;
+  alerts: Pick<Alerts, 'show' | 'clear'>;
   onChange: () => void;
   /** The tab has a new page. The one before it, if any, has ended or is about to. */
   onView: (view: WebContentsView, before: WebContentsView | undefined) => void;
@@ -21,11 +25,14 @@ export interface TabOptions {
   openWindow: () => WindowOpenHandlerResponse;
 }
 
-const home = '/portal/';
 const renewEvery = 10 * 60_000; // the cookie lasts 15 minutes
 const retryAfter = 30_000;
 /** A page that asks for a sign-in so soon after it got a cookie would ask for ever. */
 const notAgainWithin = 60_000;
+/** What was on its way during a renewal is refused after it, and gets the answer of that one. */
+const stillNew = 10_000;
+/** The network may be back a moment later, and a page that hears no takes itself for signed out. */
+const stillFailed = 1000;
 const maxWindows = 10;
 
 /** What a page of a system runs with. The app has no use for `alert`, and it stops every tab. */
@@ -56,13 +63,22 @@ export class Tab {
   #isUsed = false;
   /** Whether the pages are ending because the app is about to. No more may open then. */
   #isLeaving = false;
-  /** Whether the pages are ending because the sign-in did. */
-  #isDiscarding = false;
+  /** How many times pages are ending at the moment because the sign-in did. A page can ask again. */
+  #discards = 0;
+  /** How many sign-outs have not ended. Nothing opens meanwhile, or it would store something. */
+  #signOuts = 0;
   /** Whether the page ended because of that. */
   #isAway = false;
   #signingOut: Promise<void> | undefined;
   #isFullScreen = false;
   #isClosed = false;
+  /** What the page counts, for the tab and the icon of the app. */
+  #unread = 0;
+  /** Whether the page that is open takes the paths of notifications. */
+  #isListening = false;
+  #lastRenewal = { at: -Infinity, isDone: false };
+  /** The path that is to open. It stays until a page has loaded, also over a failure or a sign-in. */
+  #wanted: string | undefined;
 
   constructor(options: TabOptions) {
     this.#options = options;
@@ -88,11 +104,28 @@ export class Tab {
     return this.#phase;
   }
 
+  get unread(): number {
+    return this.#unread;
+  }
+
+  /**
+   * Opens what a notification is about. The portal does it itself when it can, and keeps what the
+   * person has open there.
+   */
+  async openPath(path: string): Promise<void> {
+    if (this.#isShut) return;
+    // A page that is about to be replaced would take the path with it.
+    const isStaying = this.#phase.kind === 'open' && this.#wanted === undefined;
+    if (isStaying && this.#isListening) this.#contents.send(portalChannels.open, path);
+    else await this.open(path);
+  }
+
   /** Opens the portal with a new cookie, or shows why it cannot. */
-  async open(path = home): Promise<void> {
-    if (this.#isClosed || this.#isAway) return;
+  async open(path: string = this.#wanted ?? portalHome): Promise<void> {
+    if (this.#isShut) return;
     const turn = ++this.#turn;
     this.#isAwaited = false;
+    this.#wanted = path;
     if (!this.signIn.isSignedIn) {
       await this.#showSignedOut();
       return;
@@ -105,6 +138,14 @@ export class Tab {
       this.#isUsed = true;
       load(this.#contents, this.#options.system.origin + path);
     } else if (outcome !== 'refused') this.#fail(outcome);
+  }
+
+  /** The person keeps what is not saved in the page, so nothing opens in its place. */
+  stay(contents: WebContents): void {
+    if (contents !== this.#contents || !this.#isAwaited) return;
+    this.#isAwaited = false;
+    this.#wanted = undefined;
+    this.#show({ kind: 'open' });
   }
 
   async reload(): Promise<void> {
@@ -145,14 +186,18 @@ export class Tab {
   }
 
   async #endSignIn(): Promise<void> {
-    this.#turn += 1;
-    clearTimeout(this.#timer);
-    this.#show({ kind: 'loading' });
+    this.#signOuts += 1;
     // The pages end first, so that none of them stores anything after the rest is deleted.
-    await this.#discardPages();
-    await this.signIn.end();
-    const { session } = this.#options;
-    await Promise.allSettled([session.clearData(), session.clearCodeCaches({})]);
+    try {
+      await this.#discardPages({ kind: 'loading' });
+      this.#wanted = undefined; // whoever signs in next begins at the start
+      await this.signIn.end();
+      const { session } = this.#options;
+      await Promise.allSettled([session.clearData(), session.clearCodeCaches({})]);
+    } finally {
+      this.#signOuts -= 1; // also after a fault, or the tab opens nothing any more
+    }
+    if (this.#signOuts > 0) return; // the last one says that it is done
     if (!this.#isClosed) this.#show({ kind: 'signed-out' });
   }
 
@@ -182,6 +227,7 @@ export class Tab {
     }
     this.#turn += 1; // what was about to load has no page any more
     clearTimeout(this.#timer);
+    this.#options.alerts.clear(); // a click would open the app and nothing in it
     return true;
   }
 
@@ -196,64 +242,86 @@ export class Tab {
 
   /** Renews at once, for a computer that woke up. */
   async wake(): Promise<void> {
+    // The clock can stand still during sleep, and the cookie has ended all the same.
+    this.#lastRenewal = { at: -Infinity, isDone: false };
     if (this.#phase.kind === 'open') await this.#renew();
     else if (this.#phase.kind === 'problem') await this.open();
   }
 
   /** Decides on a page of the system that is about to open. The sign-in pages do not. */
   mayOpen(url: URL, contents: WebContents): boolean {
-    if (url.pathname === '/portal/auth/login') {
+    if (!this.#has(contents)) return false; // it is ending
+    const path = readPath(url.pathname);
+    if (path === '/portal/auth/login') {
       void this.#answerLogin(contents, url.searchParams.get('return_to'));
       return false;
     }
-    if (url.pathname === '/portal/auth/logout') {
+    if (path === '/portal/auth/logout') {
       void this.signOut();
       return false;
     }
     return true;
   }
 
+  /** The window is gone, and with it what filled the screen. Nobody tells the page. */
+  leaveScreen(): void {
+    this.#isFullScreen = false;
+  }
+
   close(): void {
     this.#isClosed = true;
     this.#turn += 1;
     clearTimeout(this.#timer);
+    this.#options.alerts.clear();
     void Promise.all([this.#contents, ...this.#windows].map(endPage));
   }
 
   /** The portal asks for a sign-in when its cookie has ended. A new one usually settles it. */
   async #answerLogin(contents: WebContents, returnTo: string | null): Promise<void> {
     const isTab = contents === this.#contents;
+    if (isTab && this.#phase.kind === 'problem') return; // it opens again when the problem is over
     if (Date.now() - (this.#answeredAt.get(contents) ?? -Infinity) < notAgainWithin) {
       // A second window says nothing about the tab, and keeps what it shows.
       if (isTab) await this.#showSignedOut();
       return;
     }
-    const path = this.#readPath(returnTo);
-    if (isTab) await this.open(path);
-    else if ((await this.#renew()) === 'done' && !contents.isDestroyed()) {
-      load(contents, this.#options.system.origin + path);
-    }
+    const path = readPortalPath(returnTo ?? '', this.#options.system.origin) ?? portalHome;
+    if (isTab) await this.open(this.#wanted ?? path);
+    else await this.#openInWindow(contents, path);
     this.#answeredAt.set(contents, Date.now());
   }
 
-  /** The path to return to, if it is a page of the portal. */
-  #readPath(path: string | null): string {
-    const { origin } = this.#options.system;
-    const url = path === null ? null : URL.parse(path, origin);
-    const isPage = url?.origin === origin && url.pathname.startsWith(home);
-    return isPage && !url.pathname.startsWith('/portal/auth/')
-      ? url.pathname + url.search + url.hash
-      : home;
+  async #openInWindow(contents: WebContents, path: string): Promise<void> {
+    if ((await this.#renew()) !== 'done' || contents.isDestroyed()) return;
+    load(contents, this.#options.system.origin + path);
+  }
+
+  /** A page asks for the sign-in. The browser is for when the system has refused the one there was. */
+  async #answerSignIn(contents: WebContents, isPressed: boolean): Promise<void> {
+    await this.#answerLogin(contents, contents.getURL());
+    const isRefused = this.#phase.kind === 'signed-out' && !this.signIn.isSignedIn;
+    if (isPressed && isRefused) this.startSignIn();
+  }
+
+  /** For a page whose cookie has ended. It learns whether there is a new one, and nothing more. */
+  async #renewForPage(): Promise<boolean> {
+    const { at, isDone } = this.#lastRenewal;
+    if (performance.now() - at < (isDone ? stillNew : stillFailed)) return isDone;
+    return (await this.#renew()) === 'done';
   }
 
   async #renew() {
-    clearTimeout(this.#timer);
+    // The timer of a problem opens the page again. A second window that renews must not stop it.
+    if (this.#phase.kind !== 'problem') clearTimeout(this.#timer);
     const turn = this.#turn;
     const outcome = await this.signIn.renew();
+    this.#lastRenewal = { at: performance.now(), isDone: outcome === 'done' };
     // The person may have signed out in the meantime, or begun a new sign-in.
     if (turn !== this.#turn) return outcome;
     if (outcome === 'refused') await this.#showSignedOut();
-    else this.#renewAfter(outcome === 'done' ? renewEvery : retryAfter);
+    else if (this.#phase.kind !== 'problem') {
+      this.#renewAfter(outcome === 'done' ? renewEvery : retryAfter);
+    }
     return outcome;
   }
 
@@ -278,21 +346,22 @@ export class Tab {
 
   /** Nothing of a system stays behind the sign-in screen, and nothing goes on there. */
   async #showSignedOut(): Promise<void> {
-    this.#turn += 1;
-    clearTimeout(this.#timer);
-    this.#show({ kind: 'signed-out' });
-    await this.#discardPages();
+    await this.#discardPages({ kind: 'signed-out' });
   }
 
-  async #discardPages(): Promise<void> {
+  async #discardPages(phase: Phase): Promise<void> {
+    this.#turn += 1;
+    clearTimeout(this.#timer);
+    this.#unread = 0;
+    this.#options.alerts.clear();
+    this.#show(phase);
     const pages = [...this.#windows];
     if (this.#isUsed && !this.#isClosed) {
       pages.push(this.#contents);
       this.#contents = this.#makePage();
     }
-    this.#isDiscarding = true; // or a page opens another one while it ends
-    await Promise.all(pages.map(endPage));
-    this.#isDiscarding = false;
+    this.#discards += 1; // or a page opens another one while it ends
+    await Promise.all(pages.map(endPage)).finally(() => (this.#discards -= 1));
   }
 
   #makePage(): WebContents {
@@ -323,14 +392,43 @@ export class Tab {
         if (contents !== this.#contents || !this.#isAwaited) this.#options.openOutside(address);
       },
       openWindow: () =>
-        !this.#isEnding && this.#windows.size < maxWindows
+        this.#has(contents) && !this.#isEnding && this.#windows.size < maxWindows
           ? this.#options.openWindow()
           : { action: 'deny' },
     });
+    hearPortal(contents, {
+      origin: this.#options.system.origin,
+      isCurrent: () => this.#has(contents) && this.#discards === 0 && !this.#isClosed,
+      renewSession: () => this.#renewForPage(),
+      signIn: (isPressed) => void this.#answerSignIn(contents, isPressed),
+      setUnread: (count) => {
+        // A second window counts the same, and nothing while it begins.
+        if (contents !== this.#contents || count === this.#unread) return;
+        this.#unread = count;
+        this.#options.onChange();
+      },
+      notify: (alert) => {
+        this.#options.alerts.show(alert);
+      },
+      listen: () => {
+        // A notification opens in the tab, so a second window has nothing to take.
+        if (contents === this.#contents) this.#isListening = true;
+      },
+    });
+  }
+
+  /** Whether the tab opens nothing, for the moment or ever. */
+  get #isShut(): boolean {
+    return this.#isClosed || this.#isAway || this.#signOuts > 0;
   }
 
   get #isEnding(): boolean {
-    return this.#isLeaving || this.#isDiscarding || this.#isClosed;
+    return this.#isLeaving || this.#discards > 0 || this.#isClosed;
+  }
+
+  /** Whether it is the page of the tab or a second window. One that is replaced is neither. */
+  #has(contents: WebContents): boolean {
+    return contents === this.#contents || this.#windows.has(contents);
   }
 
   #watch(contents: WebContents): void {
@@ -349,14 +447,22 @@ export class Tab {
     });
     contents.on('did-navigate', (_event, _url, status) => {
       if (!isCurrent()) return;
+      this.#isListening = false; // the page before did
       if (status >= 502 && status <= 504) {
         this.#fail('unreachable');
         return;
       }
+      // While a renewal runs for the path that is to open, another page may still come.
+      if (this.#isAwaited || this.#phase.kind === 'problem') this.#wanted = undefined;
       this.#isAwaited = false;
       // The timer of a problem would open the page again, over what the person does in it.
       if (this.#phase.kind === 'problem') this.#renewAfter(renewEvery);
       this.#show({ kind: 'open' });
+    });
+    contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      if (!isMainFrame || !this.#isAwaited || !isCurrent()) return;
+      // The address differs from the one before only after its `#`, so the page there stayed.
+      if (url === this.#options.system.origin + (this.#wanted ?? '')) contents.reload();
     });
     contents.on('did-fail-load', (_event, code, _text, _url, isMainFrame) => {
       if (!isMainFrame || !isCurrent() || code === -3) return; // stopped, as by a link that went out

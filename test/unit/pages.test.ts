@@ -1,11 +1,11 @@
 import { EventEmitter } from 'node:events';
 
 import type { App, MenuItemConstructorOptions, WindowOpenHandlerResponse } from 'electron';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { confineEverything } from '../../src/main/confine.ts';
 import { WholeFile } from '../../src/main/file.ts';
-import { setAppMenu, showEditMenu } from '../../src/main/menus.ts';
+import { setAppMenu, showEditMenu, showMoreMenu, showTabMenu } from '../../src/main/menus.ts';
 import { Shell } from '../../src/main/shell.ts';
 import { Systems } from '../../src/main/systems.ts';
 import { Vault } from '../../src/main/vault.ts';
@@ -36,6 +36,8 @@ async function openPage() {
     vault,
     placeFile: new WholeFile(`${path}window.json`),
     drawLogo: () => Promise.resolve(undefined),
+    showCount: () => undefined,
+    onLoginItem: () => undefined,
   });
   await shell.show();
   const contents = electron.WebContentsView.all[0]?.webContents;
@@ -142,8 +144,10 @@ const parameters = {
 };
 
 describe('a page that asks without end', () => {
-  const ask = (contents: Contents) => {
-    contents.emit('will-prevent-unload', { preventDefault: vi.fn() });
+  const ask = (contents: Contents, isLeft = false) => {
+    const event = { preventDefault: vi.fn() };
+    contents.emit('will-prevent-unload', event);
+    expect(event.preventDefault).toHaveBeenCalledTimes(isLeft ? 1 : 0);
     return dialog.showMessageBoxSync.mock.calls.length;
   };
 
@@ -170,7 +174,7 @@ describe('a page that asks without end', () => {
     expect(ask(contents)).toBe(4);
     dialog.showMessageBoxSync.mockReturnValueOnce(0);
     vi.advanceTimersByTime(3000);
-    expect(ask(contents)).toBe(5);
+    expect(ask(contents, true)).toBe(5);
     expect(ask(contents)).toBe(6); // after Leave it may ask again
     contents.isUnsaved = true;
     expect(await shell.leave()).toBe(false);
@@ -186,7 +190,7 @@ describe('the end of the app', () => {
     expect(other.name).toBe('Other');
     contents.isUnsaved = true;
     shell.selectPlace(1);
-    BrowserWindow.all[0]?.close(); // as elsewhere than on macOS, where this ends the app
+    BrowserWindow.all[0]?.close();
     expect(await shell.leave()).toBe(false);
     expect(dialog.showMessageBoxSync).toHaveBeenCalledOnce();
     expect(BrowserWindow.all).toHaveLength(2);
@@ -229,7 +233,7 @@ describe('a second window', () => {
     open(contents, 'https://data.example.com/portal/a').createWindow?.({});
     const second = BrowserWindow.all.at(-1);
     BrowserWindow.focused = second ?? null;
-    setAppMenu(shell);
+    setAppMenu(shell, () => undefined);
     choose(menus.app, 'Zoom In');
     choose(menus.app, 'Reload');
     expect(second?.webContents.zoomLevel).toBe(0.5);
@@ -248,15 +252,20 @@ describe('setAppMenu', () => {
         ? [item.label, outline(item.submenu)]
         : (item.role ?? item.type ?? `${item.label ?? ''} ${String(item.accelerator)}`),
     );
-  const build = (platform: string) => {
+  const build = (platform: string, onLoginItem = () => undefined) => {
     vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
-    setAppMenu({
-      activeContents: undefined,
-      reload: () => Promise.resolve(),
-      selectNext: () => undefined,
-      selectPlace: () => undefined,
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
     });
-    vi.unstubAllGlobals();
+    setAppMenu(
+      {
+        activeContents: undefined,
+        reload: () => Promise.resolve(),
+        selectNext: () => undefined,
+        selectPlace: () => undefined,
+      },
+      onLoginItem,
+    );
     return outline(menus.app);
   };
 
@@ -288,8 +297,42 @@ describe('setAppMenu', () => {
       ],
       'windowMenu',
     ];
-    expect(build('darwin')).toEqual(['appMenu', ...common]);
+    const own = [
+      'about',
+      'separator',
+      'checkbox', // Start at Login
+      'separator',
+      'services',
+      'separator',
+      'hide',
+      'hideOthers',
+      'unhide',
+      'separator',
+      'quit',
+    ];
+    expect(build('darwin')).toEqual([['Plexara Desktop', own], ...common]);
     expect(build('win32')).toEqual(common);
+  });
+
+  it('starts the app at login when the person chooses it, and not before', () => {
+    const onLoginItem = vi.fn();
+    const item = () => {
+      build('darwin', onLoginItem);
+      return (menus.app[0]?.submenu as MenuItemConstructorOptions[])[2];
+    };
+    expect(item()).toMatchObject({ label: 'Start at Login', enabled: false, checked: false });
+    electron.app.opensAtLogin = true; // a build that is not installed does not even ask
+    expect(item()).toMatchObject({ checked: false });
+    electron.app.opensAtLogin = false;
+    electron.app.isPackaged = true;
+    expect(item()).toMatchObject({ enabled: true, checked: false });
+    expect(electron.app.setLoginItemSettings).not.toHaveBeenCalled();
+    for (const isWanted of [true, false]) {
+      choose(menus.app, 'Start at Login');
+      expect(electron.app.setLoginItemSettings).toHaveBeenLastCalledWith({ openAtLogin: isWanted });
+      expect(item()).toMatchObject({ checked: isWanted });
+    }
+    expect(onLoginItem).toHaveBeenCalledTimes(2);
   });
 
   it('has no developer tools in an installed app', () => {
@@ -298,6 +341,51 @@ describe('setAppMenu', () => {
     expect(
       menus.app.flatMap((item) => (Array.isArray(item.submenu) ? item.submenu : [])),
     ).toHaveLength(7 + 12);
+  });
+});
+
+describe('showTabMenu', () => {
+  it('has the items of the app on Linux, where nothing else may show them', () => {
+    const show = (platform: string) => {
+      vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
+      const nothing = () => undefined;
+      showTabMenu({
+        isFirst: true,
+        isLast: true,
+        isSignedIn: true,
+        rename: nothing,
+        reload: nothing,
+        move: nothing,
+        signOut: nothing,
+        remove: nothing,
+        onLoginItem: nothing,
+      });
+      vi.unstubAllGlobals();
+      return menus.shown.map((item) => item.label ?? item.role ?? item.type);
+    };
+    electron.app.appData = '/nowhere';
+    const common = ['Rename…', 'Reload', 'separator', 'Sign Out', 'Remove…'];
+    for (const platform of ['darwin', 'win32']) expect(show(platform)).toEqual(common);
+    const own = ['separator', 'Start at Login', 'separator', 'quit'];
+    expect(show('linux')).toEqual([...common, ...own]);
+  });
+});
+
+describe('showMoreMenu', () => {
+  it('says how much is unread, and shows a name as it is', () => {
+    const tab = { logo: '', isActive: false, isRenaming: false };
+    const select = vi.fn();
+    showMoreMenu(
+      [
+        { ...tab, id: 'a', name: 'Q&A', unread: 0 },
+        { ...tab, id: 'b', name: 'R&&D', unread: 100 },
+        { ...tab, id: 'c', name: 'C', unread: 99 },
+      ],
+      select,
+    );
+    expect(menus.shown.map((item) => item.label)).toEqual(['Q&&A', 'R&&&&D (99+)', 'C (99)']);
+    choose(menus.shown, 'Q&&A');
+    expect(select).toHaveBeenCalledExactlyOnceWith('a');
   });
 });
 

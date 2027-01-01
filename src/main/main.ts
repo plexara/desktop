@@ -4,12 +4,15 @@ import { join } from 'node:path';
 import { app, powerMonitor, protocol, safeStorage } from 'electron';
 
 import { answerAppPage, appScheme } from './app-page.ts';
+import { showBadge } from './badge.ts';
 import { confineEverything } from './confine.ts';
 import { drawLogo } from './draw-logo.ts';
 import { WholeFile } from './file.ts';
+import { findProgram } from './login-item.ts';
 import { setAppMenu } from './menus.ts';
 import { Shell } from './shell.ts';
 import { Systems } from './systems.ts';
+import { TrayIcon } from './tray.ts';
 import { Vault } from './vault.ts';
 import type { Cipher } from './vault.ts';
 
@@ -18,6 +21,7 @@ const pageDirectory = join(import.meta.dirname, 'page');
 /** Links that came before the window, as when a link starts the app. */
 const waiting: string[] = [];
 let shell: Shell | undefined;
+let tray: TrayIcon | undefined;
 let isEnding = false;
 
 function receiveLink(link: string): void {
@@ -29,7 +33,13 @@ function receiveLink(link: string): void {
 /** For a person who starts the app while it still waits for a slow system before it ends. */
 function startAgain(...links: string[]): void {
   const own = process.argv.slice(1).filter((it) => !it.startsWith('plexara:'));
-  app.relaunch({ args: [...own, ...links] });
+  app.relaunch({ execPath: findProgram(), args: [...own, ...links] });
+}
+
+/** For a person who starts the app again, or clicks its icon. */
+function comeToFront(): void {
+  if (isEnding) startAgain();
+  else void shell?.show();
 }
 
 /** Windows and Linux pass a link as an argument of the program. */
@@ -50,11 +60,20 @@ async function findCipher(): Promise<Cipher | undefined> {
 
 async function start(): Promise<void> {
   const inData = (name: string) => join(app.getPath('userData'), name);
+  const refreshMenus = () => {
+    setAppMenu(started, refreshMenus);
+    tray?.refresh();
+  };
   const started = new Shell({
     systems: await Systems.load(inData('systems.json'), !app.isPackaged),
     vault: await Vault.load(inData('sign-ins.json'), await findCipher()),
     placeFile: new WholeFile(inData('window.json')),
     drawLogo,
+    showCount: (count, window) => {
+      showBadge(count, window);
+      tray?.showCount(count);
+    },
+    onLoginItem: refreshMenus,
   });
   endInOrder(started);
   protocol.handle(
@@ -65,15 +84,16 @@ async function start(): Promise<void> {
   );
   // An installed app has its icon from the package.
   if (!app.isPackaged) app.dock?.setIcon(join(import.meta.dirname, '../assets/icon-mac.png'));
-  setAppMenu(started);
+  // On macOS an app without a window is in the Dock.
+  if (process.platform !== 'darwin') {
+    tray = new TrayIcon(join(import.meta.dirname, 'icon.png'), comeToFront, refreshMenus);
+  }
+  setAppMenu(started, refreshMenus);
   await started.show();
   shell = started;
   for (const link of waiting.splice(0)) await started.openLink(link);
 
-  app.on('activate', () => {
-    if (isEnding) startAgain();
-    else void started.show();
-  });
+  app.on('activate', comeToFront);
   powerMonitor.on('resume', () => {
     started.wake();
   });
@@ -101,8 +121,8 @@ function endInOrder(started: Shell): void {
   app.on('will-quit', (event) => {
     event.preventDefault();
     isEnding = true;
-    // Longer than a renewal may take.
-    const patience = new Promise((resolve) => setTimeout(resolve, 20_000));
+    // Longer than a renewal and a sign-out after it may take.
+    const patience = new Promise((resolve) => setTimeout(resolve, 30_000));
     void Promise.race([started.settle(), patience]).finally(() => {
       app.exit();
     });
@@ -114,7 +134,11 @@ if (app.requestSingleInstanceLock()) {
   protocol.registerSchemesAsPrivileged([appScheme]);
   confineEverything(app);
   // A build that is not installed leaves the links of the computer alone.
-  if (app.isPackaged && process.platform === 'win32') app.setAsDefaultProtocolClient('plexara');
+  if (app.isPackaged && process.platform === 'win32') {
+    app.setAsDefaultProtocolClient('plexara');
+    // As in electron-builder.yml. Windows shows notifications of what it knows by this name.
+    app.setAppUserModelId('io.plexara.desktop');
+  }
 
   app.on('open-url', (event, link) => {
     event.preventDefault();
@@ -123,15 +147,11 @@ if (app.requestSingleInstanceLock()) {
   app.on('second-instance', (_event, commandLine) => {
     const link = findLink(commandLine);
     if (link !== undefined) receiveLink(link);
-    else if (isEnding) startAgain();
-    else void shell?.show();
+    else comeToFront();
   });
   const link = findLink(process.argv);
   if (link !== undefined) receiveLink(link);
 
-  app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
-  });
   void app.whenReady().then(start);
 } else {
   app.quit();

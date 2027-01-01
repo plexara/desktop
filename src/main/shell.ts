@@ -15,9 +15,11 @@ import {
 } from 'electron';
 import type { WebContents, WebContentsView } from 'electron';
 
+import { portalHome } from '../shared/portal.ts';
 import { barHeights } from '../shared/shell.ts';
 import type { Action, Bar, ShellState } from '../shared/shell.ts';
 import { readAction } from './actions.ts';
+import { Alerts } from './alerts.ts';
 import { answerLogo, appPageUrl } from './app-page.ts';
 import { fetchLogo } from './branding.ts';
 import type { Fetch, Logo } from './branding.ts';
@@ -41,10 +43,16 @@ export interface ShellOptions {
   placeFile: WholeFile;
   /** Makes a bitmap of a logo, away from the page of the app. */
   drawLogo: (logo: Logo) => Promise<Logo | undefined>;
+  /** Shows how much is unread in all systems. The window is missing while it is closed. */
+  showCount: (count: number, window: BrowserWindow | undefined) => void;
+  /** The person changed whether the app starts at login. */
+  onLoginItem: () => void;
 }
 
 const quietAfterStay = 3000;
+const countAgainEvery = 5000;
 const preload = join(import.meta.dirname, 'preload.cjs');
+const portalPreload = join(import.meta.dirname, 'portal-preload.cjs');
 const webPreferences = { sandbox: true, contextIsolation: true, nodeIntegration: false } as const;
 
 /** The window with its tabs: what is open, what is active, and what a link offers. */
@@ -53,6 +61,8 @@ export class Shell {
   readonly #vault: Vault;
   readonly #placeFile: WholeFile;
   readonly #drawLogo: ShellOptions['drawLogo'];
+  readonly #showCount: ShellOptions['showCount'];
+  readonly #onLoginItem: ShellOptions['onLoginItem'];
   /** Removals that have not ended. */
   readonly #running = new Set<Promise<void>>();
   /** Until when a system may not ask again about unsaved work. */
@@ -66,9 +76,14 @@ export class Shell {
   #renamingId: string | undefined;
   #offer: Offer | undefined;
   #bar: Bar = 'title';
+  /** What the icon of the app shows, and the window it was shown for. */
+  #counted: { count: number; window: BrowserWindow | undefined } = { count: 0, window: undefined };
 
-  constructor({ systems, vault, placeFile, drawLogo }: ShellOptions) {
+  constructor(options: ShellOptions) {
+    const { systems, vault, placeFile, drawLogo, showCount, onLoginItem } = options;
     this.#drawLogo = drawLogo;
+    this.#showCount = showCount;
+    this.#onLoginItem = onLoginItem;
     this.#systems = systems;
     this.#vault = vault;
     this.#placeFile = placeFile;
@@ -85,7 +100,16 @@ export class Shell {
       // On macOS the window has its own buttons and nothing to color.
       if (process.platform !== 'darwin') this.#window?.setTitleBarOverlay(this.#overlay());
     });
+    // Without this, Electron ends the app with its last window. It goes on, to count and notify.
+    app.on('window-all-closed', () => {
+      this.#endWithoutSystem();
+    });
     for (const system of systems.all) this.#createTab(system);
+    // Chromium lets every page and frame set the number on the icon (`navigator.setAppBadge`), and
+    // tells nobody. So the right one is set again and again.
+    setInterval(() => {
+      this.#showCount(this.#counted.count, this.#window);
+    }, countAgainEvery);
   }
 
   /** Brings the window to the front, and makes it when there is none. */
@@ -208,7 +232,7 @@ export class Shell {
         return;
       case 'more':
         showMoreMenu(
-          this.#systems.all.filter((system) => action.ids.includes(system.id)),
+          this.#describe().tabs.filter((tab) => action.ids.includes(tab.id)),
           (id) => {
             this.select(id);
           },
@@ -281,6 +305,7 @@ export class Shell {
       move: (step) => void this.#act({ do: 'move', id, place: place + step }),
       signOut: () => void tab.signOut(),
       remove: () => void this.#askToRemove(system, tab),
+      onLoginItem: this.#onLoginItem,
     });
   }
 
@@ -316,6 +341,15 @@ export class Shell {
       this.#activeId = (all[place] ?? all.at(-1))?.id;
     }
     this.#draw();
+    if (this.#window === undefined) this.#endWithoutSystem(); // closed in the meantime
+  }
+
+  /**
+   * An app without a window and a system has nothing to do, and on many Linux desktops nobody would
+   * see it. On macOS it is in the Dock, as every app is there.
+   */
+  #endWithoutSystem(): void {
+    if (process.platform !== 'darwin' && this.#systems.all.length === 0) app.quit();
   }
 
   /** The window may have been closed in the meantime. */
@@ -326,6 +360,11 @@ export class Shell {
   #createTab(system: System): Tab {
     const systemSession = session.fromPartition(`persist:system-${system.id}`);
     permitSession(systemSession, system.origin);
+    systemSession.registerPreloadScript({
+      type: 'frame',
+      filePath: portalPreload,
+      matches: [`${system.origin}${portalHome}*`],
+    });
     const tab: Tab = new Tab({
       system,
       session: systemSession,
@@ -338,6 +377,11 @@ export class Shell {
           delete: () => this.#vault.delete(system.id),
         },
         fetch: (address, options) => systemSession.fetch(address, options),
+      }),
+      alerts: new Alerts({
+        group: system.id,
+        name: () => this.#nameOf(system),
+        open: (path) => void this.#openAlert(system, tab, path),
       }),
       onChange: () => {
         this.#layOut();
@@ -362,6 +406,13 @@ export class Shell {
     void tab.open();
     void this.#findLogo(system);
     return tab;
+  }
+
+  /** A notification was clicked. The window can be closed, or behind the others. */
+  async #openAlert(system: System, tab: Tab, path: string): Promise<void> {
+    this.select(system.id);
+    await this.show();
+    await tab.openPath(path);
   }
 
   async #findLogo({ id, origin }: System): Promise<void> {
@@ -412,21 +463,28 @@ export class Shell {
       showEditMenu(contents, parameters);
     });
     contents.on('will-prevent-unload', (event) => {
-      // A page can ask without end, and each question stops every tab. It stays for the moment.
-      if (Date.now() < (this.#quietUntil.get(system.id) ?? 0)) return;
-      this.select(system.id); // the question is about what is in sight
-      const answer = dialog.showMessageBoxSync({
-        type: 'question',
-        message: `Leave this page of ${this.#nameOf(system)}?`,
-        detail: 'What you did not save is lost.',
-        buttons: ['Leave', 'Stay'],
-        defaultId: 1,
-        cancelId: 1,
-      });
-      if (answer === 0)
+      if (this.#mayLeave(system))
         event.preventDefault(); // prevents the page from staying
-      else this.#quietUntil.set(system.id, Date.now() + quietAfterStay);
+      else this.#tabs.get(system.id)?.stay(contents);
     });
+  }
+
+  /** Asks the person about what is not saved in a page. */
+  #mayLeave(system: System): boolean {
+    // A page can ask without end, and each question stops every tab. It stays for the moment.
+    if (Date.now() < (this.#quietUntil.get(system.id) ?? 0)) return false;
+    this.select(system.id); // the question is about what is in sight
+    const answer = dialog.showMessageBoxSync({
+      type: 'question',
+      message: `Leave this page of ${this.#nameOf(system)}?`,
+      detail: 'What you did not save is lost.',
+      buttons: ['Leave', 'Stay'],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    if (answer === 0) return true;
+    this.#quietUntil.set(system.id, Date.now() + quietAfterStay);
+    return false;
   }
 
   /** The person may have changed it since the tab was made. */
@@ -456,9 +514,6 @@ export class Shell {
     });
     this.#window = window;
     if (isMaximized) window.maximize();
-    for (const { view } of this.#tabs.values()) {
-      if (view !== undefined) window.contentView.addChildView(view);
-    }
     window.on('resize', () => {
       this.#layOut();
     });
@@ -466,8 +521,9 @@ export class Shell {
       const saved = { bounds: window.getNormalBounds(), isMaximized: window.isMaximized() };
       void this.#placeFile.write(JSON.stringify(saved));
       // The pages belong to the tabs and stay, for the next window.
-      for (const { view } of this.#tabs.values()) {
-        if (view !== undefined) window.contentView.removeChildView(view);
+      for (const tab of this.#tabs.values()) {
+        tab.leaveScreen();
+        if (tab.view !== undefined) window.contentView.removeChildView(tab.view);
       }
     });
     window.on('closed', () => {
@@ -476,6 +532,11 @@ export class Shell {
     window.webContents.on('context-menu', (_event, parameters) => {
       showEditMenu(window.webContents, parameters);
     });
+    for (const { view, contents } of this.#tabs.values()) {
+      // While the app ends, a page may have ended before the next one asks. If the app stays after
+      // all, the tab makes a new one.
+      if (view !== undefined && !contents.isDestroyed()) window.contentView.addChildView(view);
+    }
     this.#layOut();
     // It fails when the app ends in the same moment.
     await window.loadURL(appPageUrl).catch(() => undefined);
@@ -516,6 +577,7 @@ export class Shell {
       platform: process.platform,
       systems: this.#systems.all,
       phases: new Map([...this.#tabs].map(([id, tab]) => [id, tab.phase])),
+      unread: new Map([...this.#tabs].map(([id, tab]) => [id, tab.unread])),
       logos: this.#logoAddresses,
       activeId: this.#activeId,
       renamingId: this.#renamingId,
@@ -530,6 +592,15 @@ export class Shell {
       tab.view?.setVisible(id === this.#activeId && state.screen.kind === 'open');
     }
     this.#window?.webContents.send('shell:state', state);
+    this.#count(state.tabs.reduce((sum, tab) => sum + tab.unread, 0));
+  }
+
+  /** A new window has nothing on its icon yet. */
+  #count(count: number): void {
+    const window = this.#window;
+    if (count === this.#counted.count && window === this.#counted.window) return;
+    this.#counted = { count, window };
+    this.#showCount(count, window);
   }
 
   /** Whether a message is from the page of the app itself, and not from anything in it. */

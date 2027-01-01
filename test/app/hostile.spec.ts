@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 
+import type { PlexaraDesktop } from '../../src/shared/portal.ts';
 import { startStandIn } from '../stand-in/server.ts';
 
 import {
@@ -83,6 +84,20 @@ test('a page does not choose what its second windows are like, or how many', asy
   expect(windows).toHaveLength(10);
   for (const window of windows) expect(window).toEqual({ isFree: true, width, hasFrame: true });
 });
+
+// On Windows the app shows a picture of the number, and Electron does not say which.
+if (process.platform !== 'win32') {
+  test('a page does not keep a number of its own on the icon', async ({ app, page, acme }) => {
+    const portal = await addSystem(app, page, acme);
+    const count = () => app.evaluate(({ app }) => app.getBadgeCount());
+    const forge = async () => {
+      await portal.evaluate(() => navigator.setAppBadge(99));
+      return count();
+    };
+    await expect.poll(forge, { intervals: [50] }).toBe(99); // or there is nothing to defend against
+    await expect.poll(count, { timeout: 10_000 }).toBe(0);
+  });
+}
 
 test('a page cannot stop the app with dialogs', async ({ app, page, acme }) => {
   const portal = await addSystem(app, page, acme);
@@ -342,10 +357,42 @@ test('windows that hang do not keep the app from ending', async ({ app, page, ac
   await ended;
 });
 
+test('a page with unsaved work stays when a notification is clicked, if the person wants', async ({
+  app,
+  page,
+  acme,
+}) => {
+  await app.evaluate(({ Notification }) => {
+    Notification.isSupported = () => true;
+    Notification.prototype.show = function () {
+      Object.assign(globalThis, { shown: this });
+    };
+  });
+  const portal = await addSystem(app, page, acme);
+  acme.routes['GET /portal/plain'] = (_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/html' }).end('<p>Plain</p>');
+  };
+  await portal.goto(`${acme.origin}/portal/plain`); // it does not take the path itself
+  await leaveUnsaved(portal);
+  const asked = await answerQuestions(app, 'Stay');
+  await portal.evaluate(() => {
+    const { plexaraDesktop } = globalThis as unknown as { plexaraDesktop: PlexaraDesktop };
+    plexaraDesktop.notify({ id: '1', title: 'Ana', body: '', path: '/portal/' });
+  });
+  type Kept = typeof globalThis & { shown?: Electron.Notification };
+  await expect.poll(() => app.evaluate(() => (globalThis as Kept).shown !== undefined)).toBe(true);
+  await app.evaluate(() => (globalThis as Kept).shown?.emit('click'));
+  await expect.poll(asked).toBe(1);
+  await new Promise((resolve) => setTimeout(resolve, 1000)); // time for what must not come
+  expect(await visiblePages(app)).toEqual([`${acme.origin}/portal/plain`]);
+  await expect(portal.getByLabel('Note')).toHaveValue('not saved');
+  await answerQuestions(app, 'Leave'); // for the end of the test
+});
+
 test('a removal ends before the app does', async ({ dataDirectory, acme }) => {
   const first = await launch(dataDirectory);
   await addSystem(first, await findWindow(first), acme);
-  acme.routes['GET /portal/auth/logout'] = (_request, response) => {
+  acme.routes['POST /portal/auth/desktop/end'] = (_request, response) => {
     setTimeout(() => response.writeHead(204).end(), 800);
   };
   await catchMenus(first);
@@ -354,7 +401,7 @@ test('a removal ends before the app does', async ({ dataDirectory, acme }) => {
   });
   await (await findWindow(first)).locator('.title').click({ button: 'right' });
   await choose(first, 'Remove…');
-  await expect.poll(() => acme.requests).toContain('GET /portal/auth/logout');
+  await expect.poll(() => acme.requests).toContain('POST /portal/auth/desktop/end');
   await first.close();
   expect(await readFile(join(dataDirectory, 'systems.json'), 'utf8')).not.toContain('ACME');
 });
