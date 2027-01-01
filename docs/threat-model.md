@@ -107,8 +107,14 @@ The app goes on when its window is closed, with the pages of the systems, so tha
 | A change that weakens a protection is merged unseen | Lint refuses the options that turn one off, tests of the running and the packaged app, and a branch rule that needs every check | Built |
 | A change to the gate itself is merged unseen | The checks run the Makefile, the workflows and the settings of the pull request they judge, so they cannot catch this. Only the review by another agent does, and CodeQL's rule, which GitHub holds | Accepted |
 | A harmful GitHub Action | Actions pinned to a commit, the least permissions for each job, no secrets in the checks | Built |
-| A changed release or update | Signed packages from a protected environment, checksums and provenance | 5 |
-| Holes in an old Chromium | A supported Electron version, checked on a schedule | 5 |
+| A changed package on the release page | The app is signed and notarized on macOS, and the installer is signed on Windows. All are built in a protected environment that a maintainer approves, with checksums and provenance | 5 |
+| A changed update, by somebody who can write to the release page | What the updater reads has a signature with a key that only the release environment has. The app checks it before it downloads anything, on every system, and the checksum of the file after that. What the signature does not cover is refused when the updater would follow it. macOS and Windows then check the signature of the package too | 5 |
+| The package of another kind of computer is offered, which would replace the app and not run | The signature has the name of the file it is in, and each kind of computer has its own | 5 |
+| An old release with a hole is offered as an update | The app never goes back to a lower version. Somebody who can write to the release page can still offer one that is newer than the app and not the newest, or none at all | Accepted |
+| An update tells the release page who asks | The number that `electron-updater` makes for each computer is not sent. GitHub sees the address of the network, as with every download | 5 |
+| A page starts an update, or imitates one | Only the app's own timer and menu do. A page cannot reach them, and its notifications begin with the name of its system | 5 |
+| Somebody takes over the release environment | They can release anything. A maintainer's approval for each run and the rule for its tags stand before it | Accepted |
+| Holes in an old Chromium | A supported Electron version, checked every week | Built |
 
 ### Fuses
 
@@ -125,7 +131,3 @@ The app goes on when its window is closed, with the pages of the systems, so tha
 | `grantFileProtocolExtraPrivileges` | Off | `file:` is not used |
 | `loadBrowserProcessSpecificV8Snapshot` | Off | The app has no snapshot of its own |
 | `wasmTrapHandlers` | On, the default | Turning it off makes WebAssembly slower and protects nothing here |
-
-## Open questions
-
-- **Updates on Linux.** The README says that an update with a wrong signature is not installed. macOS and Windows check the signature of the package. What `electron-updater` checks on Linux has to be looked at in milestone 5, and either the check is added or the README changes.

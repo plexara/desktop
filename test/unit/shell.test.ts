@@ -31,7 +31,7 @@ const { app, BrowserWindow, choose, dialog, ipcMain, menus, net, WebContentsView
 
 const drawLogo = vi.fn((logo: Logo): Promise<Logo | undefined> => Promise.resolve(logo));
 const showCount = vi.fn();
-const onLoginItem = vi.fn();
+const ownItems = () => [];
 
 // A window shows the count every five seconds, and would do so in the tests after its own.
 beforeEach(() => {
@@ -47,7 +47,7 @@ async function start(names: string[] = []) {
   for (const name of names) await systems.add(`https://${name.toLowerCase()}.example.com`, name);
   const vault = await Vault.load(`${path}sign-ins.json`, undefined);
   const placeFile = new WholeFile(`${path}window.json`);
-  const shell = new Shell({ systems, vault, placeFile, drawLogo, showCount, onLoginItem });
+  const shell = new Shell({ systems, vault, placeFile, drawLogo, showCount, ownItems });
   await shell.show();
   const { webContents } = theWindow();
   ipcMain.emit('shell:ready', { sender: webContents, senderFrame: webContents.mainFrame });
@@ -512,7 +512,7 @@ describe('Shell', () => {
 
   it('asks for an address from the menu, and goes back', async () => {
     const { shell, systems } = await start(['One', 'Two']);
-    setAppMenu(shell, onLoginItem);
+    setAppMenu(shell, ownItems);
     const before = state().screen;
     choose(menus.app, 'Add a System…');
     await vi.waitFor(() => {
@@ -607,20 +607,26 @@ describe('Shell', () => {
     });
     await act({ do: 'tab-menu', id });
     choose(menus.shown, 'Rename…');
+    await act({ do: 'rename', id, name: 'ACME' }); // the page in sight was there all the time
+    await vi.waitFor(() => {
+      expect(focus).toHaveBeenCalledTimes(6);
+    });
+    await act({ do: 'tab-menu', id });
+    choose(menus.shown, 'Rename…');
     shell.selectNext(1);
     expect(state().tabs[0]?.isRenaming).toBe(false);
-    expect(focus).toHaveBeenCalledTimes(6);
+    expect(focus).toHaveBeenCalledTimes(7);
 
     const own = window.webContents.focus;
     own.mockClear();
     await shell.openLink(link('New', 'https://new.example.com')); // has a screen of the app
     expect(own).toHaveBeenCalledOnce();
     await act({ do: 'cancel' });
-    expect(focus).toHaveBeenCalledTimes(7);
+    expect(focus).toHaveBeenCalledTimes(8);
 
     window.close();
     await shell.show(); // in a new window, whose own page has it first
-    expect(focus).toHaveBeenCalledTimes(8);
+    expect(focus).toHaveBeenCalledTimes(9);
   });
 
   it('keeps the offer it checks when the person looks at a tab', async () => {
@@ -637,7 +643,7 @@ describe('Shell', () => {
 
   it('chooses tabs by name, place and order', async () => {
     const { shell } = await start(['One', 'Two', 'Three']);
-    setAppMenu(shell, onLoginItem);
+    setAppMenu(shell, ownItems);
     const active = () => state().tabs.find((tab) => tab.isActive)?.name;
     await act({ do: 'select', id: state().tabs[2]?.id ?? '' });
     expect(active()).toBe('Three');
@@ -788,7 +794,7 @@ describe('Shell', () => {
   it('shows the page of the active system only, and gives it the keyboard', async () => {
     const { shell } = await start(['One']);
     await addAcme(shell);
-    setAppMenu(shell, onLoginItem);
+    setAppMenu(shell, ownItems);
     expect([view(0).isVisible, view(1).isVisible]).toEqual([false, true]);
     const { webContents } = view(1);
     expect(shell.activeContents).toBe(webContents);

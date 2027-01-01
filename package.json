@@ -29,7 +29,7 @@
     "test": "vitest run --coverage",
     "test:app": "npm run build && playwright test --project=app",
     "package": "npm run build && npm run package:built",
-    "package:built": "node -e \"fs.rmSync('release', { recursive: true, force: true })\" && electron-builder --publish never",
+    "package:built": "node -e \"fs.rmSync('release', { recursive: true, force: true })\" && electron-builder --publish never --config.mac.identity=- --config.mac.hardenedRuntime=false",
     "test:package": "playwright test --project=package"
   },
   "devDependencies": {
@@ -42,6 +42,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "electron": "45.8.3",
     "electron-builder": "26.18.0",
+    "electron-updater": "6.8.11",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "knip": "6.59.0",
@@ -55,6 +56,9 @@
     "app-builder-lib": {
       "minimatch@10": "11.0.31",
       "semver@7": "7.8.6"
+    },
+    "electron-updater": {
+      "semver": "7.8.6"
     },
     "@electron/universal": {
       "minimatch@9": "11.0.31"

@@ -29,6 +29,7 @@ import { openOutside as openAddress } from './external.ts';
 import type { WholeFile } from './file.ts';
 import { readAddress, readLink, readName } from './links.ts';
 import { showEditMenu, showMoreMenu, showTabMenu } from './menus.ts';
+import type { OwnItems } from './menus.ts';
 import { readPlace, smallest } from './place.ts';
 import { describeShell } from './shell-state.ts';
 import type { Offer } from './shell-state.ts';
@@ -45,8 +46,8 @@ export interface ShellOptions {
   drawLogo: (logo: Logo) => Promise<Logo | undefined>;
   /** Shows how much is unread in all systems. The window is missing while it is closed. */
   showCount: (count: number, window: BrowserWindow | undefined) => void;
-  /** The person changed whether the app starts at login. */
-  onLoginItem: () => void;
+  /** The items of a menu that are about the app, and not about a system. */
+  ownItems: OwnItems;
 }
 
 const quietAfterStay = 3000;
@@ -62,7 +63,7 @@ export class Shell {
   readonly #placeFile: WholeFile;
   readonly #drawLogo: ShellOptions['drawLogo'];
   readonly #showCount: ShellOptions['showCount'];
-  readonly #onLoginItem: ShellOptions['onLoginItem'];
+  readonly #ownItems: ShellOptions['ownItems'];
   /** What got the keyboard last: the page in sight, or the page of the app. */
   #withKeyboard: WebContents | undefined;
   /** The page below the tabs, when there is no screen of the app in its place. */
@@ -87,10 +88,10 @@ export class Shell {
   #counted: { count: number; window: BrowserWindow | undefined } = { count: 0, window: undefined };
 
   constructor(options: ShellOptions) {
-    const { systems, vault, placeFile, drawLogo, showCount, onLoginItem } = options;
+    const { systems, vault, placeFile, drawLogo, showCount, ownItems } = options;
     this.#drawLogo = drawLogo;
     this.#showCount = showCount;
-    this.#onLoginItem = onLoginItem;
+    this.#ownItems = ownItems;
     this.#systems = systems;
     this.#vault = vault;
     this.#placeFile = placeFile;
@@ -341,7 +342,8 @@ export class Shell {
       addSystem: () => void this.startAdding(),
       rename: () => {
         this.#renamingId = id;
-        this.#window?.webContents.focus();
+        this.#withKeyboard = this.#window?.webContents; // until the name is there
+        this.#withKeyboard?.focus();
         this.#draw();
       },
       reload: () => {
@@ -351,7 +353,7 @@ export class Shell {
       move: (step) => void this.#act({ do: 'move', id, place: place + step }),
       signOut: () => void tab.signOut(),
       remove: () => void this.#askToRemove(system, tab),
-      onLoginItem: this.#onLoginItem,
+      ownItems: this.#ownItems,
     });
   }
 

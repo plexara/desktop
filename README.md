@@ -172,7 +172,7 @@ Please do not open a public issue. Write to [support@plexara.io](mailto:support@
 
 ## Privacy
 
-The app sends no usage data, analytics or crash reports to anybody. It keeps on your computer the systems you added, their names and order, the size of the window, your sign-ins, and the ordinary cache of a web page. Removing a system deletes what belongs to it.
+The app sends no usage data, analytics or crash reports to anybody. It keeps on your computer the systems you added, their names and order, the size of the window, your sign-ins, the ordinary cache of a web page, and a number that the updater makes and the app does not send. Removing a system deletes what belongs to it.
 
 ## Development
 
@@ -220,7 +220,7 @@ sudo scripts/allow-sandbox.sh
 
 A Plexara system is not needed for development. The stand-in in `test/stand-in/` answers the parts of the platform the app talks to, sign-in included.
 
-[docs/architecture.md](docs/architecture.md) says how the code is arranged, [docs/threat-model.md](docs/threat-model.md) what it defends against, and [docs/memory.md](docs/memory.md) how much memory it needs.
+[docs/architecture.md](docs/architecture.md) says how the code is arranged, [docs/threat-model.md](docs/threat-model.md) what it defends against, [docs/memory.md](docs/memory.md) how much memory it needs, and [docs/releasing.md](docs/releasing.md) how a release is made.
 
 ## Releases and updates
 
@@ -228,9 +228,11 @@ Releases will be published on [GitHub Releases](https://github.com/plexara/deskt
 
 | System | Packages |
 |---|---|
-| macOS, Apple silicon and Intel | `.dmg`, signed and notarized |
+| macOS, Apple silicon and Intel | `.dmg` with a signed and notarized app |
 | Windows, x64 and Arm | installer, signed |
 | Linux, x64 and Arm | AppImage, `.deb`, `.rpm` |
+
+The app looks for a new version when it starts and every four hours, loads it, and installs it when you quit. **Restart to Update** in its menu does it at once. A `.deb` or `.rpm` is installed only that way, because Linux asks for a password. An update without the signature of this project is refused on every system.
 
 The name of a file has no version, for example `plexara-desktop-mac-arm64.dmg`, so that a setup page can link to the newest one.
 

@@ -8,11 +8,13 @@ import { showBadge } from './badge.ts';
 import { confineEverything } from './confine.ts';
 import { drawLogo } from './draw-logo.ts';
 import { WholeFile } from './file.ts';
-import { findProgram } from './login-item.ts';
-import { setAppMenu } from './menus.ts';
+import { findUpdates } from './find-updates.ts';
+import { findProgram, refreshLoginItem } from './login-item.ts';
+import { describeLoginItem, setAppMenu } from './menus.ts';
 import { Shell } from './shell.ts';
 import { Systems } from './systems.ts';
 import { TrayIcon } from './tray.ts';
+import type { Updates } from './updates.ts';
 import { Vault } from './vault.ts';
 import type { Cipher } from './vault.ts';
 
@@ -22,6 +24,7 @@ const pageDirectory = join(import.meta.dirname, 'page');
 const waiting: string[] = [];
 let shell: Shell | undefined;
 let tray: TrayIcon | undefined;
+let updates: Updates | undefined;
 let isEnding = false;
 
 function receiveLink(link: string): void {
@@ -32,8 +35,13 @@ function receiveLink(link: string): void {
 
 /** For a person who starts the app while it still waits for a slow system before it ends. */
 function startAgain(...links: string[]): void {
+  if (updates?.startAgain() !== true) relaunch(links); // the new version comes without the link
+}
+
+/** With what the app was started with, but without the link of that time. */
+function relaunch(links: string[] = [], program = findProgram()): void {
   const own = process.argv.slice(1).filter((it) => !it.startsWith('plexara:'));
-  app.relaunch({ execPath: findProgram(), args: [...own, ...links] });
+  app.relaunch({ execPath: program, args: [...own, ...links] });
 }
 
 /** For a person who starts the app again, or clicks its icon. */
@@ -60,8 +68,12 @@ async function findCipher(): Promise<Cipher | undefined> {
 
 async function start(): Promise<void> {
   const inData = (name: string) => join(app.getPath('userData'), name);
+  const ownItems = () => [
+    describeLoginItem(refreshMenus),
+    ...(updates === undefined ? [] : [updates.describeItem()]),
+  ];
   const refreshMenus = () => {
-    setAppMenu(started, refreshMenus);
+    setAppMenu(started, ownItems);
     tray?.refresh();
   };
   const started = new Shell({
@@ -73,7 +85,7 @@ async function start(): Promise<void> {
       showBadge(count, window);
       tray?.showCount(count);
     },
-    onLoginItem: refreshMenus,
+    ownItems,
   });
   endInOrder(started);
   protocol.handle(
@@ -86,12 +98,20 @@ async function start(): Promise<void> {
   if (!app.isPackaged) app.dock?.setIcon(join(import.meta.dirname, '../assets/icon-mac.png'));
   // On macOS an app without a window is in the Dock.
   if (process.platform !== 'darwin') {
-    tray = new TrayIcon(join(import.meta.dirname, 'icon.png'), comeToFront, refreshMenus);
+    tray = new TrayIcon(join(import.meta.dirname, 'icon.png'), comeToFront, ownItems);
   }
-  setAppMenu(started, refreshMenus);
+  updates = findUpdates({
+    relaunch: (program) => {
+      relaunch([], program);
+    },
+    onChange: refreshMenus,
+  });
+  refreshLoginItem();
+  refreshMenus();
   await started.show();
   shell = started;
   for (const link of waiting.splice(0)) await started.openLink(link);
+  updates?.start();
 
   app.on('activate', comeToFront);
   powerMonitor.on('resume', () => {
@@ -115,16 +135,20 @@ function endInOrder(started: Shell): void {
         // Not while Electron still handles this event: it would forget that the app is ending.
         setImmediate(() => {
           if (hasLeft) app.quit();
+          else updates?.stay();
         });
       });
   });
+  let isFinished = false;
   app.on('will-quit', (event) => {
+    if (isFinished) return; // it is the updater that ends the app
     event.preventDefault();
     isEnding = true;
     // Longer than a renewal and a sign-out after it may take.
     const patience = new Promise((resolve) => setTimeout(resolve, 30_000));
     void Promise.race([started.settle(), patience]).finally(() => {
-      app.exit();
+      isFinished = true;
+      if (updates?.finish() !== true) app.exit();
     });
   });
 }

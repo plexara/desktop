@@ -107,7 +107,9 @@ test('gives the keyboard to what is in sight', async ({ app, page, acme }) => {
   const findKeyboard = () =>
     app.evaluate((electron) => {
       if (process.platform === 'darwin') electron.app.focus({ steal: true });
-      electron.BrowserWindow.getAllWindows()[0]?.focus();
+      // Not when it has the focus: the app then gives the keyboard away once more.
+      const window = electron.BrowserWindow.getAllWindows()[0];
+      if (window?.isFocused() === false) window.focus();
       const all = electron.webContents.getAllWebContents().filter((it) => it.isFocused());
       return all.map((it) => it.getURL().split('//')[0]); // empty while it loads
     });

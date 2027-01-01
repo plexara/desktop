@@ -1,9 +1,12 @@
-# Packages are not signed yet. Signing and updates come with the first release.
+# Packages without a signature, for development and the checks. scripts/package-release.ts adds what
+# a release has on top.
 appId: io.plexara.desktop
 productName: Plexara Desktop
 # Without the version, because the setup page of the platform links to the newest release by these
 # names. test/package holds the list.
 artifactName: plexara-desktop-${os}-${arch}.${ext}
+# Without this, every package would look for updates in the releases of the repository.
+publish: null
 directories:
   output: release
 files:
@@ -33,8 +36,6 @@ mac:
   category: public.app-category.business
   target:
     - { target: dmg, arch: [arm64, x64] }
-  identity: '-' # ad hoc: Apple silicon does not run an app without any signature
-  hardenedRuntime: false # an ad hoc signature cannot load Electron's framework with it
 
 win:
   icon: assets/icon.png

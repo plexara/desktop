@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { describeLoginItem } from '../../src/main/menus.ts';
 import { TrayIcon } from '../../src/main/tray.ts';
 import * as electron from './electron.ts';
 
@@ -14,7 +15,7 @@ const { app, choose, Tray } = electron;
 function createTray() {
   const open = vi.fn();
   const onLoginItem = vi.fn();
-  const icon = new TrayIcon('/app/icon.png', open, onLoginItem);
+  const icon = new TrayIcon('/app/icon.png', open, () => [describeLoginItem(onLoginItem)]);
   const [tray] = Tray.all;
   if (tray === undefined) throw new Error('there is no icon');
   return { icon, tray, open, onLoginItem };

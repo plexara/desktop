@@ -26,6 +26,8 @@ const downloads: Partial<Record<NodeJS.Platform, string[]>> = {
   ],
 };
 
+const isMac = process.platform === 'darwin';
+
 /** The app that `npm run package` left, before it goes into an installer. */
 function findPackagedApp(architecture: string = process.arch): string {
   const arm = architecture === 'arm64' ? '-arm64' : '';
@@ -70,6 +72,12 @@ for (const architecture of ['x64', 'arm64']) {
     });
   });
 }
+
+test('looks for updates only in a release', () => {
+  const resources = isMac ? '../../Resources' : '../resources';
+  const isRelease = existsSync(join(findPackagedApp(), resources, 'app-update.yml'));
+  expect(isRelease).toBe(process.env['IS_RELEASE'] === 'true');
+});
 
 test('says that it opens the links, and has its own icon', async () => {
   test.skip(process.platform !== 'darwin', 'elsewhere the installer or the app itself says it');

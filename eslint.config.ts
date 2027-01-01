@@ -61,7 +61,7 @@ export default defineConfig(
   {
     // The protections of docs/threat-model.md. A comment cannot turn these off: a change to one is
     // a change to this file.
-    files: ['src/**'],
+    files: ['src/**', 'scripts/release-signature.ts'],
     linterOptions: { noInlineConfig: true },
     rules: {
       'no-restricted-syntax': ['error', ...protections, onlyInConfine],
