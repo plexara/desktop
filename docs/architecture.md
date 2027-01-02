@@ -62,6 +62,8 @@ The app contains no copy of the portal. Each view loads it from its own system.
 
 **One view for each system, always there.** The page of a system lies over the app's own page, below the tab bar, and is hidden while a screen shows. It goes on running when another tab is active or the window is closed, so it can count and notify. [memory.md](memory.md) says what that costs.
 
+**Back is the history of the page in sight.** Chromium keeps it for each page, and the app keeps none of its own. The tab bar learns only whether there is a way back and forward. A page that ended with its sign-in takes its history with it.
+
 **The app goes on without its window.** Only **Quit** ends it, and on Windows and Linux the window does too while there is no system. On macOS it is in the Dock then. Windows and Linux have an icon beside the clock, and starting the app again brings the window back everywhere.
 
 **The page of a portal has its own preload.** It belongs to the session of the system and names the addresses it is for, `/portal/` at the exact origin. The sign-in pages, the public pages of shares and the stored files are there too, and it leaves them out itself. So a second window has it, and a frame, another page of the system or the app's own page does not. The preload keeps messages few and small. The main process decides about each one, because a page that has taken over its process can send what it likes.

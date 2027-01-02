@@ -365,6 +365,99 @@ test('saves a file that the page offers, and copies text', async ({
   expect(states).toEqual(['granted', 'denied']);
 });
 
+test('goes back to what the person had open, in each system by itself', async ({
+  app,
+  page,
+  acme,
+}) => {
+  const back = page.getByRole('button', { name: 'Back' });
+  const forward = page.getByRole('button', { name: 'Forward' });
+  await expect(page.getByRole('heading')).toHaveText('Add your first system');
+  await expect(back).toBeHidden();
+  const portal = await addSystem(app, page, acme);
+  await expect(back).toBeDisabled();
+  await expect(forward).toBeDisabled();
+
+  // As the portal goes from a chat to a page that it names, and then to one that loads.
+  await portal.evaluate(() => {
+    history.pushState(null, '', '/portal/chat/1#last');
+    history.pushState(null, '', '/portal/knowledge/2');
+  });
+  await expect(back).toBeEnabled();
+  await portal.evaluate(() => {
+    location.assign('/portal/inbox');
+  });
+  await portal.waitForURL('**/portal/inbox');
+  await expect(forward).toBeDisabled();
+  await back.click();
+  await portal.waitForURL('**/portal/knowledge/2');
+  await back.click();
+  await portal.waitForURL('**/portal/chat/1#last');
+  await forward.click();
+  await portal.waitForURL('**/portal/knowledge/2');
+  await expect(forward).toBeEnabled();
+
+  const other = await startStandIn('Other');
+  try {
+    await addSystem(app, page, other, 'Other');
+    await expect(back).toBeDisabled();
+    await expect(forward).toBeDisabled();
+    await page.getByRole('button', { name: 'ACME' }).click();
+    await expect(back).toBeEnabled();
+    await expect(forward).toBeEnabled();
+    await page.getByRole('button', { name: 'Add a system' }).click();
+    await expect(back).toBeDisabled(); // there is no page in sight
+  } finally {
+    await other.close();
+  }
+});
+
+test('goes back in a frame of the page, as after a link in a report', async ({
+  app,
+  page,
+  acme,
+}) => {
+  const portal = await addSystem(app, page, acme);
+  const back = page.getByRole('button', { name: 'Back' });
+  const forward = page.getByRole('button', { name: 'Forward' });
+  await portal.evaluate(async () => {
+    const frame = document.createElement('iframe');
+    frame.src = '/portal/logo.svg';
+    const loaded = new Promise((resolve) => (frame.onload = resolve));
+    document.body.append(frame);
+    await loaded;
+  });
+  const frame = portal.frames()[1];
+  await expect(back).toBeDisabled();
+  await frame?.evaluate(() => {
+    location.hash = '#chapter-2';
+  });
+  await expect(back).toBeEnabled();
+  await back.click();
+  await expect.poll(() => frame?.url()).toBe(`${acme.origin}/portal/logo.svg`);
+  await expect(back).toBeDisabled();
+  await expect(forward).toBeEnabled();
+  expect(portal.url()).toBe(`${acme.origin}/portal/`);
+});
+
+test('goes back with the button on the side of a mouse', async ({ app, page, acme }) => {
+  const portal = await addSystem(app, page, acme);
+  await portal.evaluate(() => {
+    history.pushState(null, '', '/portal/chat/1');
+    history.pushState(null, '', '/portal/knowledge/2');
+  });
+  const session = await portal.context().newCDPSession(portal);
+  const at = { x: 50, y: 50, clickCount: 1 };
+  const press = async (button: 'back' | 'forward') => {
+    await session.send('Input.dispatchMouseEvent', { ...at, type: 'mousePressed', button });
+    await session.send('Input.dispatchMouseEvent', { ...at, type: 'mouseReleased', button });
+  };
+  await press('back');
+  await portal.waitForURL('**/portal/chat/1');
+  await press('forward');
+  await portal.waitForURL('**/portal/knowledge/2');
+});
+
 test('opens a second window of a system, which is confined like the first', async ({
   app,
   page,

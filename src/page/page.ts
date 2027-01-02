@@ -18,6 +18,7 @@ declare global {
 const { shell } = window;
 const strip = find('strip');
 const main = find('screen');
+const moves = find('moves');
 /** The mark of Plexara, for what has no logo of its own. */
 const mark = 'mark.svg';
 let shown: ShellState | undefined;
@@ -35,12 +36,32 @@ shell.onState((state) => {
   const isNew = JSON.stringify(before?.screen) !== JSON.stringify(state.screen);
   if (isNew) main.replaceChildren(...describe(state.screen));
   drawTabs(state);
+  showMoves(state);
   // A name that is being typed ends when its field loses the keyboard.
   if (isNew && strip.querySelector('input') === null) focusScreen();
 });
+for (const move of ['back', 'forward'] as const) {
+  find(move).addEventListener('click', () => {
+    shell.act({ do: move });
+  });
+}
 new ResizeObserver(() => {
   if (shown?.bar === 'tabs') hideTabsThatDoNotFit(shown.tabs);
 }).observe(strip);
+
+/** They keep their place while there is nowhere to go, so that the tabs do not move. */
+function showMoves({ platform, tabs, moves: possible }: ShellState): void {
+  moves.hidden = tabs.length === 0;
+  const keys = platform === 'darwin' ? ['⌘[', '⌘]'] : ['Alt+←', 'Alt+→'];
+  for (const [place, move] of (['back', 'forward'] as const).entries()) {
+    const name = move === 'back' ? 'Back' : 'Forward';
+    Object.assign(find(move), {
+      disabled: !possible.includes(move),
+      ariaLabel: name,
+      title: `${name} (${keys[place] ?? ''})`,
+    });
+  }
+}
 
 function drawTabs(state: ShellState): void {
   const { bar, tabs, screen } = state;

@@ -1,4 +1,4 @@
-import type { Problem, Screen, ShellState, TabView, Typed } from '../shared/shell.ts';
+import type { Move, Problem, Screen, ShellState, TabView, Typed } from '../shared/shell.ts';
 import type { SystemCheck } from './check-system.ts';
 import type { Phase } from './tab.ts';
 import type { System } from './systems.ts';
@@ -18,6 +18,8 @@ export interface ShellFacts {
   systems: readonly System[];
   phases: ReadonlyMap<string, Phase>;
   unread: ReadonlyMap<string, number>;
+  /** Where the page of each system can go. */
+  moves: ReadonlyMap<string, readonly Move[]>;
   /** The addresses of the logos that were found. */
   logos: ReadonlyMap<string, string>;
   activeId: string | undefined;
@@ -49,7 +51,9 @@ export function describeShell(facts: ShellFacts): ShellState {
   }));
   const count = tabs.length + (facts.offer === undefined ? 0 : 1);
   const bar = count > 1 ? 'tabs' : 'title';
-  return { platform: facts.platform, bar, tabs, screen: describeScreen(facts, tabs) };
+  const screen = describeScreen(facts, tabs);
+  const moves = screen.kind === 'open' ? (facts.moves.get(screen.tab.id) ?? []) : [];
+  return { platform: facts.platform, bar, tabs, moves: [...moves], screen };
 }
 
 function describeScreen(facts: ShellFacts, tabs: readonly TabView[]): Screen {

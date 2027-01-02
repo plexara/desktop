@@ -575,6 +575,21 @@ describe('Shell', () => {
     expect(focus).toHaveBeenCalledOnce();
   });
 
+  it('goes back in the page that is in sight, which gets the keyboard back', async () => {
+    const { shell } = await start();
+    await addAcme(shell);
+    const { navigationHistory, focus } = view(0).webContents;
+    focus.mockClear();
+    await act({ do: 'back' });
+    expect(navigationHistory.goBack).toHaveBeenCalledOnce();
+    expect(focus).toHaveBeenCalledOnce();
+    await act({ do: 'forward' });
+    expect(navigationHistory.goForward).toHaveBeenCalledOnce();
+    await shell.startAdding();
+    shell.go('back');
+    expect(navigationHistory.goBack).toHaveBeenCalledOnce();
+  });
+
   it('gives the keyboard to a page that comes in sight, but not from another program', async () => {
     const { shell } = await start();
     await addAcme(shell);

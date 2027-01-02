@@ -40,6 +40,12 @@ export class FakeContents extends EventEmitter {
     return Promise.resolve();
   });
   readonly reload = vi.fn();
+  readonly navigationHistory = {
+    canGoBack: vi.fn(() => false),
+    canGoForward: vi.fn(() => false),
+    goBack: vi.fn(),
+    goForward: vi.fn(),
+  };
   readonly focus = vi.fn(() => {
     if (this.#isDestroyed) throw new TypeError('Object has been destroyed');
   });

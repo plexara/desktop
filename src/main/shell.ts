@@ -17,7 +17,7 @@ import type { WebContents, WebContentsView } from 'electron';
 
 import { portalHome } from '../shared/portal.ts';
 import { barHeights } from '../shared/shell.ts';
-import type { Action, Bar, ShellState, Typed } from '../shared/shell.ts';
+import type { Action, Bar, Move, ShellState, Typed } from '../shared/shell.ts';
 import { readAction } from './actions.ts';
 import { Alerts } from './alerts.ts';
 import { answerLogo, appPageUrl } from './app-page.ts';
@@ -35,7 +35,7 @@ import { describeShell } from './shell-state.ts';
 import type { Offer } from './shell-state.ts';
 import { SignIn } from './sign-in.ts';
 import type { System, Systems } from './systems.ts';
-import { pagePreferences, Tab } from './tab.ts';
+import { goThrough, pagePreferences, Tab } from './tab.ts';
 import type { Vault } from './vault.ts';
 
 export interface ShellOptions {
@@ -203,6 +203,14 @@ export class Shell {
     else second.reload();
   }
 
+  /** Takes the page that the person works in to the one before it, or back from there. */
+  go(move: Move): void {
+    const second = this.#secondInFront;
+    if (this.#activeId !== undefined) this.#quietUntil.delete(this.#activeId);
+    if (second !== undefined) goThrough(second, move);
+    else if (this.#inSight !== undefined) this.#activeTab?.go(move);
+  }
+
   /** The page of a second window, when that is the one the person works in. */
   get #secondInFront(): WebContents | undefined {
     const window = BrowserWindow.getFocusedWindow();
@@ -280,9 +288,16 @@ export class Shell {
         await this.startAdding();
         return;
       default:
-        await this.#answerScreen(action.do);
+        await this.#press(action.do);
     }
     this.#draw();
+  }
+
+  async #press(button: Move | 'cancel' | 'retry' | 'sign-in'): Promise<void> {
+    if (button === 'back' || button === 'forward') {
+      this.go(button);
+      this.#withKeyboard = undefined; // the button took it from the page
+    } else await this.#answerScreen(button);
   }
 
   /** The buttons of a screen mean what the screen is about. */
@@ -632,6 +647,7 @@ export class Shell {
       systems: this.#systems.all,
       phases: new Map([...this.#tabs].map(([id, tab]) => [id, tab.phase])),
       unread: new Map([...this.#tabs].map(([id, tab]) => [id, tab.unread])),
+      moves: new Map([...this.#tabs].map(([id, tab]) => [id, tab.moves])),
       logos: this.#logoAddresses,
       activeId: this.#activeId,
       renamingId: this.#renamingId,

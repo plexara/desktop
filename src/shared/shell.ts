@@ -16,6 +16,9 @@ export interface TabView {
   unread: number;
 }
 
+/** A way through the pages that the person had open in a system. */
+export type Move = 'back' | 'forward';
+
 /** A number that is short enough for a tab. */
 export function sayCount(count: number): string {
   return count > 99 ? '99+' : String(count);
@@ -48,6 +51,8 @@ export interface ShellState {
   platform: string;
   bar: Bar;
   tabs: TabView[];
+  /** Where the page in sight can go. */
+  moves: Move[];
   screen: Screen;
 }
 
@@ -58,7 +63,7 @@ export type Action =
   | { do: 'move'; id: string; place: number }
   | { do: 'add'; name: string }
   | { do: 'find'; address: string }
-  | { do: 'start-adding' | 'cancel' | 'retry' | 'sign-in' };
+  | { do: 'start-adding' | 'cancel' | 'retry' | 'sign-in' | Move };
 
 export interface ShellBridge {
   onState(show: (state: ShellState) => void): void;
