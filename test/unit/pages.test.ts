@@ -169,6 +169,8 @@ describe('a page that asks without end', () => {
     // What the person does is not what the page does.
     await shell.reload();
     expect(ask(contents)).toBe(3);
+    shell.go('back');
+    expect(ask(contents)).toBe(4);
     shell.selectPlace(0);
     const { webContents } = BrowserWindow.all[0] ?? {};
     const id = (webContents?.send.mock.lastCall?.[1] as ShellState).tabs[0]?.id;
@@ -178,14 +180,14 @@ describe('a page that asks without end', () => {
       { do: 'tab-menu', id },
     );
     choose(menus.shown, 'Reload');
-    expect(ask(contents)).toBe(4);
+    expect(ask(contents)).toBe(5);
     dialog.showMessageBoxSync.mockReturnValueOnce(0);
     vi.advanceTimersByTime(3000);
-    expect(ask(contents, true)).toBe(5);
-    expect(ask(contents)).toBe(6); // after Leave it may ask again
+    expect(ask(contents, true)).toBe(6);
+    expect(ask(contents)).toBe(7); // after Leave it may ask again
     contents.isUnsaved = true;
     expect(await shell.leave()).toBe(false);
-    expect(dialog.showMessageBoxSync).toHaveBeenCalledTimes(7);
+    expect(dialog.showMessageBoxSync).toHaveBeenCalledTimes(8);
   });
 });
 
@@ -235,7 +237,7 @@ describe('a second window', () => {
     expect(second?.setTitle).toHaveBeenCalledExactlyOnceWith('Our data');
   });
 
-  it('is what Reload and the zoom are about while it is in front', async () => {
+  it('is what Back, Reload and the zoom are about while it is in front', async () => {
     const { contents, open, shell } = await openPage();
     open(contents, 'https://data.example.com/portal/a').createWindow?.({});
     const second = BrowserWindow.all.at(-1);
@@ -243,6 +245,10 @@ describe('a second window', () => {
     setAppMenu(shell, () => []);
     choose(menus.app, 'Zoom In');
     choose(menus.app, 'Reload');
+    choose(menus.app, 'Back');
+    choose(menus.app, 'Forward');
+    expect(second?.webContents.navigationHistory.goBack).toHaveBeenCalledOnce();
+    expect(second?.webContents.navigationHistory.goForward).toHaveBeenCalledOnce();
     expect(second?.webContents.zoomLevel).toBe(0.5);
     expect(second?.webContents.reload).toHaveBeenCalledOnce();
     BrowserWindow.focused = BrowserWindow.all[0] ?? null;
@@ -267,6 +273,7 @@ describe('setAppMenu', () => {
     setAppMenu(
       {
         activeContents: undefined,
+        go: () => undefined,
         reload: () => Promise.resolve(),
         selectNext: () => undefined,
         selectPlace: () => undefined,
@@ -278,12 +285,14 @@ describe('setAppMenu', () => {
   };
 
   it('has what a menu of its system has', () => {
-    const common = [
+    const common = (back: string, forward: string) => [
       'fileMenu',
       'editMenu',
       [
         'View',
         [
+          `Back ${back}`,
+          `Forward ${forward}`,
           'Reload CmdOrCtrl+R',
           'separator',
           'Actual Size CmdOrCtrl+0',
@@ -320,8 +329,8 @@ describe('setAppMenu', () => {
       'separator',
       'quit',
     ];
-    expect(build('darwin')).toEqual([['Plexara Desktop', own], ...common]);
-    expect(build('win32')).toEqual(common);
+    expect(build('darwin')).toEqual([['Plexara Desktop', own], ...common('Cmd+[', 'Cmd+]')]);
+    expect(build('win32')).toEqual(common('Alt+Left', 'Alt+Right'));
   });
 
   it('starts the app at login when the person chooses it, and not before', () => {
@@ -350,7 +359,7 @@ describe('setAppMenu', () => {
     expect(JSON.stringify(build('linux'))).not.toContain('toggleDevTools');
     expect(
       menus.app.flatMap((item) => (Array.isArray(item.submenu) ? item.submenu : [])),
-    ).toHaveLength(7 + 14);
+    ).toHaveLength(9 + 14);
   });
 });
 

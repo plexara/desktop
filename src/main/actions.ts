@@ -2,21 +2,17 @@ import type { Action } from '../shared/shell.ts';
 import { isObject } from './json.ts';
 import type { JsonObject } from './json.ts';
 
+const buttons = ['start-adding', 'cancel', 'retry', 'sign-in', 'back', 'forward'] as const;
+
 /** Reads what the app's own page asks for. It is checked like a message from any page. */
 export function readAction(value: unknown): Action | undefined {
   if (!isObject(value)) return undefined;
-  const action = value['do'];
-  switch (action) {
-    case 'cancel':
-    case 'retry':
-    case 'sign-in':
-    case 'start-adding':
-      return { do: action };
-    case 'more':
-      return isTexts(value['ids']) ? { do: action, ids: value['ids'] } : undefined;
-    default:
-      return readTextAction(value) ?? readTabAction(value);
+  const button = buttons.find((name) => name === value['do']);
+  if (button !== undefined) return { do: button };
+  if (value['do'] === 'more') {
+    return isTexts(value['ids']) ? { do: 'more', ids: value['ids'] } : undefined;
   }
+  return readTextAction(value) ?? readTabAction(value);
 }
 
 /** What the person typed in a screen. */

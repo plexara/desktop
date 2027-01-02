@@ -11,6 +11,7 @@ const describeWith = (facts: Partial<ShellFacts>) =>
     systems: [acme, other],
     phases: new Map(),
     unread: new Map([[other.id, 3]]),
+    moves: new Map([[acme.id, ['back']]]),
     logos: new Map([[acme.id, 'logo/1']]),
     activeId: acme.id,
     renamingId: undefined,
@@ -69,6 +70,14 @@ describe('describeShell', () => {
       host,
     });
     expect(describeWith({ activeId: other.id }).screen).toMatchObject({ host: 'example.org:8443' });
+  });
+
+  it('says where the page goes, while it is in sight', () => {
+    const phases = new Map([acme, other].map(({ id }) => [id, { kind: 'open' } as const]));
+    expect(describeWith({ phases }).moves).toEqual(['back']);
+    expect(describeWith({ phases, activeId: other.id }).moves).toEqual([]);
+    expect(describeWith({ phases, typed: { address: '', isWrong: false } }).moves).toEqual([]);
+    expect(describeWith({}).moves).toEqual([]);
   });
 
   it('describes the first start', () => {

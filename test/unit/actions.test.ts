@@ -15,6 +15,8 @@ describe('readAction', () => {
     { do: 'cancel' },
     { do: 'retry' },
     { do: 'sign-in' },
+    { do: 'back' },
+    { do: 'forward' },
   ])('reads $do, and leaves out what does not belong to it', (action) => {
     expect(readAction({ ...action, extra: true })).toEqual(action);
   });

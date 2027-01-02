@@ -48,17 +48,70 @@ input {
   color: inherit;
 }
 
-#strip {
+header {
   display: flex;
-  align-items: center;
-  gap: 4px;
   min-width: 0;
   /* The space that the window's own buttons leave, on whichever side they are. */
   margin-left: env(titlebar-area-x, 0);
   width: env(titlebar-area-width, 100%);
+  -webkit-app-region: drag;
+}
+
+#strip {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
   padding: 0 12px;
   overflow: hidden;
-  -webkit-app-region: drag;
+}
+
+#moves {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding-left: 12px;
+}
+
+#moves:not([hidden]) + #strip {
+  padding-left: 6px;
+}
+
+#moves button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--quiet);
+  -webkit-app-region: no-drag;
+}
+
+#moves button::before {
+  content: '';
+  display: block;
+  width: 9px;
+  height: 9px;
+  margin: auto;
+  border: solid currentcolor;
+  border-width: 0 0 2px 2px;
+  transform: translateX(2px) rotate(45deg);
+}
+
+#moves #forward::before {
+  transform: translateX(-2px) rotate(225deg);
+}
+
+#moves button:enabled:hover {
+  background: var(--line);
+  color: var(--text);
+}
+
+#moves button:disabled {
+  opacity: 0.35;
 }
 
 body::before {
@@ -79,6 +132,11 @@ body::before {
   color: var(--quiet);
   font-size: 13px;
   font-weight: 600;
+}
+
+[data-bar='title'] #moves button {
+  width: 24px;
+  height: 24px;
 }
 
 [data-bar='title'] .logo:not(.large) {

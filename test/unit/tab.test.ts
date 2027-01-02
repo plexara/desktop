@@ -156,6 +156,49 @@ describe('Tab', () => {
     expect(signIn.renew).toHaveBeenCalledTimes(2);
   });
 
+  it('goes back and forward, and tells the window only when that changes', async () => {
+    const { tab, contents, onChange } = createTab();
+    const { canGoBack, canGoForward, goBack, goForward } = contents.navigationHistory;
+    const move = () => contents.emit('did-navigate-in-page', {}, `${origin}/portal/a`, true);
+    await tab.open();
+    expect(tab.moves).toEqual([]);
+    canGoBack.mockReturnValue(true);
+    onChange.mockClear();
+    move();
+    move();
+    expect(tab.moves).toEqual(['back']);
+    expect(onChange).toHaveBeenCalledOnce();
+    canGoForward.mockReturnValue(true);
+    contents.emit('did-frame-navigate', {}, `${origin}/portal/a`, 200, '', false, 1, 1);
+    expect(tab.moves).toEqual(['back', 'forward']);
+    tab.go('back');
+    expect(goBack).toHaveBeenCalledOnce();
+    expect(goForward).not.toHaveBeenCalled();
+    tab.go('forward');
+    expect(goForward).toHaveBeenCalledOnce();
+    expect(goBack).toHaveBeenCalledOnce();
+  });
+
+  it('does not go back while something else opens, or from a screen of the app', async () => {
+    const { tab, signIn, contents, onChange } = createTab();
+    const { canGoBack, goBack } = contents.navigationHistory;
+    canGoBack.mockReturnValue(true);
+    await tab.open();
+    expect(tab.moves).toEqual(['back']);
+    contents.loadURL.mockResolvedValueOnce(undefined); // it takes its time
+    await tab.open('/portal/inbox');
+    tab.go('back');
+    signIn.renew.mockResolvedValueOnce('unreachable');
+    await tab.open();
+    expect(tab.phase.kind).toBe('problem');
+    expect(tab.moves).toEqual([]);
+    tab.go('back');
+    expect(goBack).not.toHaveBeenCalled();
+    onChange.mockClear();
+    contents.emit('did-navigate-in-page', {}, `${origin}/portal/a`, true);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('says why it cannot open, and tries again by itself', async () => {
     const { tab, signIn } = createTab();
     signIn.renew.mockResolvedValue('unreachable');

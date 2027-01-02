@@ -2,7 +2,7 @@ import { net, WebContentsView } from 'electron';
 import type { Session, WebContents, WindowOpenHandlerResponse } from 'electron';
 
 import { portalChannels, portalHome, readPath } from '../shared/portal.ts';
-import type { Problem } from '../shared/shell.ts';
+import type { Move, Problem } from '../shared/shell.ts';
 import type { Alerts } from './alerts.ts';
 import { permitPage } from './confine.ts';
 import { endPage, leavePage } from './page-end.ts';
@@ -76,6 +76,8 @@ export class Tab {
   #isClosed = false;
   /** What the page counts, for the tab and the icon of the app. */
   #unread = 0;
+  /** Where the page can go, as the window shows it. */
+  #moves: readonly Move[] = [];
   /** Whether the page that is open takes the paths of notifications. */
   #isListening = false;
   #lastRenewal = { at: -Infinity, isDone: false };
@@ -108,6 +110,17 @@ export class Tab {
 
   get unread(): number {
     return this.#unread;
+  }
+
+  get moves(): readonly Move[] {
+    return this.#moves;
+  }
+
+  /** Goes to the page that the person had open before, or back from there. */
+  go(move: Move): void {
+    // Something else is about to open, and this would take its place.
+    if (this.#phase.kind !== 'open' || this.#isAwaited || this.#isShut) return;
+    goThrough(this.#contents, move);
   }
 
   /**
@@ -343,6 +356,7 @@ export class Tab {
 
   #show(phase: Phase): void {
     this.#phase = phase;
+    this.#moves = phase.kind === 'open' ? findMoves(this.#contents) : [];
     this.#options.onChange();
   }
 
@@ -461,7 +475,14 @@ export class Tab {
       if (this.#phase.kind === 'problem') this.#renewAfter(renewEvery);
       this.#show({ kind: 'open' });
     });
+    /** A page that writes to its address all the time changes nothing in the window. */
+    const updateMoves = () => {
+      if (!isCurrent() || this.#phase.kind !== 'open') return;
+      if (String(findMoves(contents)) !== String(this.#moves)) this.#show(this.#phase);
+    };
+    contents.on('did-frame-navigate', updateMoves); // a report in a frame shares the history
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      updateMoves();
       if (!isMainFrame || !this.#isAwaited || !isCurrent()) return;
       // The address differs from the one before only after its `#`, so the page there stayed.
       if (url === this.#options.system.origin + (this.#wanted ?? '')) contents.reload();
@@ -485,6 +506,21 @@ export class Tab {
       this.#fail('crashed');
     });
   }
+}
+
+function findMoves(contents: WebContents): Move[] {
+  if (contents.isDestroyed()) return [];
+  const { navigationHistory } = contents;
+  return [
+    ...(navigationHistory.canGoBack() ? (['back'] as const) : []),
+    ...(navigationHistory.canGoForward() ? (['forward'] as const) : []),
+  ];
+}
+
+/** It asks about unsaved work like every other way out of a page. */
+export function goThrough({ navigationHistory }: WebContents, move: Move): void {
+  if (move === 'back') navigationHistory.goBack();
+  else navigationHistory.goForward();
 }
 
 /** A page that does not load says so in an event, which is where the tab learns of it. */

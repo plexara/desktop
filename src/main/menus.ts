@@ -6,7 +6,10 @@ import { sayCount } from '../shared/shell.ts';
 import { setStartsAtLogin, startsAtLogin } from './login-item.ts';
 import type { Shell } from './shell.ts';
 
-type Tabs = Pick<Shell, 'activeContents' | 'reload' | 'selectNext' | 'selectPlace' | 'startAdding'>;
+type Tabs = Pick<
+  Shell,
+  'activeContents' | 'go' | 'reload' | 'selectNext' | 'selectPlace' | 'startAdding'
+>;
 
 const addItem = { label: 'Add a System…', accelerator: 'CmdOrCtrl+N' };
 
@@ -18,14 +21,29 @@ export function setAppMenu(shell: Tabs, ownItems: OwnItems): void {
     const contents = shell.activeContents;
     if (contents !== undefined) contents.zoomLevel = step === 0 ? 0 : contents.zoomLevel + step;
   };
+  const isMac = process.platform === 'darwin';
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [describeMacMenu(ownItems)] : []),
+      ...(isMac ? [describeMacMenu(ownItems)] : []),
       { role: 'fileMenu' },
       { role: 'editMenu' },
       {
         label: 'View',
         submenu: [
+          {
+            label: 'Back',
+            accelerator: isMac ? 'Cmd+[' : 'Alt+Left',
+            click: () => {
+              shell.go('back');
+            },
+          },
+          {
+            label: 'Forward',
+            accelerator: isMac ? 'Cmd+]' : 'Alt+Right',
+            click: () => {
+              shell.go('forward');
+            },
+          },
           { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => void shell.reload() },
           { type: 'separator' },
           {
