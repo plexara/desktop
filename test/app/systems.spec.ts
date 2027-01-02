@@ -458,6 +458,54 @@ test('goes back with the button on the side of a mouse', async ({ app, page, acm
   await portal.waitForURL('**/portal/knowledge/2');
 });
 
+test('opens a link to a new tab where it is, and Back returns from it', async ({
+  app,
+  page,
+  acme,
+}) => {
+  acme.routes['GET /portal/file'] = (_request, response) => {
+    response.writeHead(200, { 'Content-Disposition': 'attachment; filename=a.csv' }).end('a,b');
+  };
+  const portal = await addSystem(app, page, acme);
+  await portal.evaluate(() => {
+    history.pushState(null, '', '/portal/chat/1');
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<a href="/portal/resources/1" target="_blank" rel="noopener">Picture</a>
+       <a href="/portal/file" target="_blank" rel="noopener">File</a>`,
+    );
+  });
+  // A file that is saved leaves the page where it is.
+  const saved = app.evaluate(
+    ({ session, webContents }) =>
+      new Promise<string>((resolve) => {
+        const page = webContents.getAllWebContents().find((it) => it.getURL().startsWith('http'));
+        (page?.session ?? session.defaultSession).once('will-download', (event, item) => {
+          event.preventDefault();
+          resolve(item.getURL());
+        });
+      }),
+  );
+  await portal.getByText('File').click();
+  expect(await saved).toBe(`${acme.origin}/portal/file`);
+  await expect(portal.getByText('Picture')).toBeVisible();
+
+  await portal.getByText('Picture').click();
+  await portal.waitForURL('**/portal/resources/1');
+  expect(app.windows()).toHaveLength(2);
+  await page.getByRole('button', { name: 'Back' }).click();
+  await portal.waitForURL('**/portal/chat/1');
+
+  // With the key held it has a window of its own.
+  const opening = app.waitForEvent('window');
+  await portal.evaluate(() => {
+    document.body.innerHTML = '<a href="/portal/" target="_blank" rel="noopener">Start</a>';
+  });
+  await portal.getByText('Start').click({ modifiers: ['ControlOrMeta'] });
+  await expect((await opening).getByRole('heading')).toHaveText('ACME');
+  expect(portal.url()).toBe(`${acme.origin}/portal/chat/1`);
+});
+
 test('opens a second window of a system, which is confined like the first', async ({
   app,
   page,
@@ -466,7 +514,7 @@ test('opens a second window of a system, which is confined like the first', asyn
   const portal = await addSystem(app, page, acme);
   const opening = app.waitForEvent('window');
   await portal.evaluate(() => {
-    window.open('/portal/', '_blank', 'noopener');
+    window.open('/portal/', '_blank', 'popup,noopener');
   });
   const second = await opening;
   await expect(second.getByRole('heading')).toHaveText('ACME');

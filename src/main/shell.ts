@@ -498,7 +498,7 @@ export class Shell {
   }
 
   /**
-   * A second window of a system, for "Open in a new tab" in the portal. The page chose the rest of
+   * A second window of a system, for a link clicked with a key held. The page chose the rest of
    * `options`: a window without a frame, above all others, or one that cannot be closed.
    */
   #createSecondWindow(
