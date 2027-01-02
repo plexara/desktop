@@ -40,7 +40,7 @@ dead-code: ## Unused files, exports and dependencies
 docs: ## Markdown
 	$(STEP) npx --no-install markdownlint-cli2
 audit: ## Origin, known vulnerabilities and registry signatures of the dependencies
-	$(STEP) sh -c 'node scripts/check-lockfile.ts && npm audit && npm audit signatures'
+	$(STEP) sh -c 'node scripts/check-lockfile.ts && npm audit && scripts/audit-signatures.sh'
 workflows: ## actionlint
 	$(STEP) $(DOCKER) $(ACTIONLINT)
 zizmor: ## Security of the workflows
