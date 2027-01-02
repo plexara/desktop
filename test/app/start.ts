@@ -98,7 +98,10 @@ export function takeOpened(app: ElectronApplication): Promise<string[]> {
 /** Does what the person does in the browser, and gives the link that it ends with. */
 export async function signInWithBrowser(app: ElectronApplication): Promise<string> {
   let address: string | undefined;
-  await expect.poll(async () => (address ??= (await takeOpened(app))[0])).toBeDefined();
+  // The app asks the system first, which takes a while on a slow network or among many systems.
+  await expect
+    .poll(async () => (address ??= (await takeOpened(app))[0]), { timeout: 15_000 })
+    .toBeDefined();
   const page = await (await fetch(address ?? '')).text();
   const answer = await fetch(new URL('/portal/auth/desktop/confirm', address), {
     method: 'POST',
