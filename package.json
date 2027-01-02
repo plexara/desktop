@@ -1,7 +1,7 @@
 {
   "name": "plexara-desktop",
   "productName": "Plexara Desktop",
-  "version": "0.0.0",
+  "version": "0.9.0",
   "private": true,
   "description": "The desktop app for Plexara",
   "homepage": "https://github.com/plexara/desktop",
@@ -41,7 +41,7 @@
     "@types/node": "24.19.5",
     "@vitest/coverage-v8": "5.1.2",
     "electron": "45.8.3",
-    "electron-builder": "26.18.0",
+    "electron-builder": "26.18.1",
     "electron-updater": "6.8.11",
     "esbuild": "0.28.2",
     "eslint": "10.17.0",

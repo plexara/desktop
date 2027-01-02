@@ -19,16 +19,19 @@ interface Signing {
   key: string;
   /** What the app takes. */
   releaseKeys: readonly string[];
+  /** Without a signature of Apple, the app on macOS takes no update, and there is nothing to read. */
+  hasMac: boolean;
 }
 
-const wanted = [
+const all = [
   nameReleaseFile('linux', 'arm64'),
   nameReleaseFile('linux', 'x64'),
   nameReleaseFile('darwin', 'arm64'),
   nameReleaseFile('win32', 'x64'),
 ];
 
-export async function signRelease({ folder, version, key, releaseKeys }: Signing) {
+export async function signRelease({ folder, version, key, releaseKeys, hasMac }: Signing) {
+  const wanted = all.filter((name) => hasMac || name !== nameReleaseFile('darwin', 'arm64'));
   const found = (await readdir(folder)).filter((name) => /^latest.*\.yml$/.test(name)).toSorted();
   if (found.join() !== wanted.join()) {
     throw new Error(`expected ${wanted.join(', ')}, found ${found.join(', ')}`);

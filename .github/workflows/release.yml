@@ -12,6 +12,11 @@ concurrency:
 
 permissions: {}
 
+# Whether the packages have a signature of Apple and of Microsoft: see docs/releasing.md.
+env:
+  SIGNS_MAC: 'false'
+  SIGNS_WINDOWS: 'false'
+
 jobs:
   check:
     name: Check the tag
@@ -82,6 +87,11 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           KEY: ${{ secrets.APPLE_API_KEY }}
         run: |
+          if [ "$SIGNS_MAC" = false ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+            node scripts/package-release.ts
+            exit
+          fi
           export APPLE_API_KEY="$RUNNER_TEMP/notarize.p8"
           (umask 077 && printf '%s' "$KEY" > "$APPLE_API_KEY")
           trap 'rm -f "$APPLE_API_KEY"' EXIT
@@ -102,10 +112,16 @@ jobs:
         run: node scripts/package-release.ts
       - name: Test the packaged app
         env:
-          IS_RELEASE: 'true'
+          IS_RELEASE: ${{ runner.os != 'macOS' || env.SIGNS_MAC == 'true' }} # whether it takes updates
         run: $SCREEN npm run test:package
+      - name: Look whether the app for macOS is whole
+        if: runner.os == 'macOS' && env.SIGNS_MAC == 'false'
+        run: |
+          for app in release/mac*/*.app; do # otherwise macOS calls it damaged, and nobody can allow it
+            codesign --verify --deep --strict "$app"
+          done
       - name: Ask macOS whether it opens the app
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && env.SIGNS_MAC == 'true'
         run: |
           for app in release/mac*/*.app; do
             codesign --verify --deep --strict "$app"
@@ -113,7 +129,7 @@ jobs:
             xcrun stapler validate "$app"
           done
       - name: Ask Windows whether it knows who signed it
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && env.SIGNS_WINDOWS == 'true'
         shell: pwsh
         run: |
           Get-ChildItem release/*.exe | ForEach-Object {
@@ -168,4 +184,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft --generate-notes --title "Plexara Desktop ${GITHUB_REF_NAME#v}"
+            --verify-tag --draft --notes-file docs/installing.md --title "Plexara Desktop ${GITHUB_REF_NAME#v}"

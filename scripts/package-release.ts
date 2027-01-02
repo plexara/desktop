@@ -1,11 +1,13 @@
 /**
- * Makes the signed packages of a release, for the operating system it runs on. Only the release
- * workflow has what it needs: without a certificate it fails, and never leaves a package unsigned.
+ * Makes the packages of a release, for the operating system it runs on. The release workflow says
+ * whether there is a certificate for it. If so, it fails without one and leaves no package unsigned.
  */
 import { rm } from 'node:fs/promises';
 
 import { build } from 'electron-builder';
 import type { Configuration } from 'electron-builder';
+
+import { hasCertificate } from './certificates.ts';
 
 function need(name: string): string {
   const value = process.env[name];
@@ -15,6 +17,12 @@ function need(name: string): string {
 
 /** The certificate of macOS and the key for its notarization are read by electron-builder itself. */
 function describeSigning(): Configuration {
+  if (process.platform === 'darwin' && !hasCertificate('SIGNS_MAC')) {
+    // Apple silicon runs nothing without a signature. This one names nobody, so the app cannot have
+    // the hardened runtime, which loads only what the same signer made, nor take updates.
+    return { mac: { identity: '-', hardenedRuntime: false, notarize: false }, publish: null };
+  }
+  if (process.platform === 'win32' && !hasCertificate('SIGNS_WINDOWS')) return {};
   if (process.platform === 'darwin') {
     for (const name of ['CSC_LINK', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER']) {
       need(name);
@@ -47,6 +55,7 @@ function describeSigning(): Configuration {
   return {}; // Linux has no signature of its own: see src/main/updates.ts
 }
 
+const signing = describeSigning();
 await rm('release', { recursive: true, force: true });
 await build({
   publish: 'never', // the workflow does it, when every system is done
@@ -54,6 +63,6 @@ await build({
     extends: 'electron-builder.yml',
     // Only a package with this looks for updates.
     publish: { provider: 'github', owner: 'plexara', repo: 'desktop' },
-    ...describeSigning(),
+    ...signing,
   },
 });

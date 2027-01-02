@@ -5,16 +5,25 @@ A release is made by the workflow `release.yml`, from a tag. It makes a draft, a
 1. Set the version in `package.json` with `npm version --no-git-tag-version 1.2.3`, in a pull request of its own.
 2. When it is merged and every check of `main` is green, tag that commit: `git tag v1.2.3 && git push origin v1.2.3`.
 3. Approve the run in the environment `release`, once for the packages and once for the draft. It builds, signs and tests the packages on each system, and drafts the release.
-4. Install a package from the draft and sign in with it. Then publish the draft. Apps that are installed find it within four hours.
+4. Install a package from the draft and sign in with it. Then publish the draft. Apps that are installed find it within four hours, except on macOS without a signature.
 
 Publish a release only as the newest one, and do not change its files. An app compares them with what was signed. To take one back, release a higher version.
 
 ## What each release has
 
-- The packages of the README, and for macOS a `.zip` that the updater takes
+- The packages of the README, and for macOS a `.zip` that the updater takes, when it is signed
 - `latest*.yml`, which the updater reads, signed with the release key
 - `plexara-desktop.cdx.json`, the list of what it was built from
 - `SHA256SUMS`, and an attestation of where each file was built: `gh attestation verify <file> --repo plexara/desktop`
+
+## Without certificates
+
+`SIGNS_MAC` and `SIGNS_WINDOWS` at the top of `release.yml` say whether the packages get a signature. Both are `false` until the project has the certificates.
+
+- **macOS:** the app gets a signature that names nobody, as Apple silicon wants one. It does not look for updates, because Apple's updater takes only what has the same signer. It also has no hardened runtime, which would refuse Electron's own libraries then.
+- **Windows:** the installer has none. Updates work, with the signature of `RELEASE_KEY`.
+
+When there is a certificate, put it in the environment, set the value to `true`, and take the steps that are not needed any more out of [installing.md](installing.md), which is also the text of each release. People on macOS install the first signed version by hand, once more.
 
 ## The environment `release`
 

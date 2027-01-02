@@ -1,9 +1,9 @@
 # Plexara Desktop
 
-The desktop app for [Plexara](https://plexara.io), for macOS, Windows and Linux. It keeps each Plexara system you use in its own tab of one window, apart from your browser, and tells you when something needs you.
+The desktop app for [Plexara](https://plexara.io), for macOS, Windows and Linux. It gives your organization's Plexara a place of its own on your computer, and tells you when something needs you, also when its window is closed.
 
 > [!IMPORTANT]
-> **Status: in development. There is no release to download yet.** This document describes what version 1.0 will do.
+> **Status: an early version.** It has no signature of Apple or Microsoft yet, so you have to allow it on macOS and Windows after you download it: [how to install it](docs/installing.md). On macOS it does not update itself until then.
 
 ## Contents
 
@@ -24,37 +24,43 @@ The desktop app for [Plexara](https://plexara.io), for macOS, Windows and Linux.
 
 ## Why a desktop app
 
-Plexara is not one website. Each organization runs its own, at its own address, and many people work in more than one. In a browser that becomes a row of similar tabs mixed in with everything else, and a message is missed when its tab is closed.
+Plexara is where your team talks, plans its projects, and works with its data and its assistants. That is something to have open all day. In a browser it is one tab among many: it gets lost, it gets closed, and then you do not see that somebody is waiting for your answer.
 
-Plexara Desktop shows the same portal your browser does. It adds what a browser tab cannot do well: a place of its own, a tab for each system, notifications from the operating system, and a sign-in that lasts.
+Plexara Desktop shows the same portal your browser does, and adds what a browser tab cannot do well:
+
+- **It is always there.** One icon, one window, one place to look, apart from everything else you have open.
+- **You do not miss a message.** It counts what is unread and notifies you, also while its window is closed.
+- **You stay signed in,** and it can start with your computer.
 
 ## What it does
 
-- **A tab for each system,** across the top of the window. Rename them and put them in the order you want. Each shows the keys that open it, such as **⌘1** or **Ctrl+1**. With one system there are no tabs, only its name.
-- **Back and Forward,** as in a browser, for when a link took you away from what you were doing. Each system has its own.
-- **Set up with a link or an address.** Press the button on the setup page your organization gives you, or type the address of your Plexara. There is no list of servers to search.
-- **Signs in through your own browser,** so your password manager, passkeys and security keys work as they always do.
+- **Native notifications** that open the right page when you click them.
+- **An unread count** on the app's icon.
+- **Goes on when you close its window,** and starts when you sign in to your computer, if you want that.
 - **Stays signed in,** for as long as your organization allows.
-- **Native notifications** that name the system they came from and open the right page when clicked.
-- **Unread counts** on each tab and on the app's icon.
-- **Keeps systems apart.** Each has its own cookies and storage. Being signed in to one gives nothing to another.
-- **Updates itself,** with signed releases.
+- **Signs in through your own browser,** so your password manager, passkeys and security keys work as they always do.
+- **Back and Forward,** as in a browser, for when a link took you away from what you were doing.
+- **Set up with a link or an address.** Press the button on the setup page your organization gives you, or type the address of your Plexara.
+- **Updates itself,** with releases that this project signed. On macOS from the first version with Apple's signature on.
+- **Takes more than one Plexara,** if you work with several organizations. Each has a tab with its own unread count and keys, such as **⌘1** or **Ctrl+1**, and its own cookies and storage. Being signed in to one gives nothing to another. With one Plexara there are no tabs, only its name.
 
 ## Setting it up
 
 1. Open the setup page your organization gave you. It is at `/portal/desktop` on your Plexara address, for example `https://data.example.com/portal/desktop`.
-2. Download and install the app.
+2. Download and install the app. You have to allow it on macOS and Windows: [how to install it](docs/installing.md).
 3. Go back to the page and press **Set up the app**. Your browser asks whether to open Plexara Desktop. Allow it.
 4. The app shows the name and address of the system. Check that the address is the one you expect, and confirm.
 5. Sign in when your browser opens the sign-in page.
 
-You can also type the address of your Plexara in the app, or paste the address of any page of it. To add another system, press **+** beside the tabs, or choose **Add a System…** in the menu under the name while there is only one. Its setup page works too.
-
-To rename, move or remove a tab, right-click it. With one system, click its name at the top of the window. Removing a tab signs you out of that system on this computer and deletes what the app stored for it.
+You can also type the address of your Plexara in the app, or paste the address of any page of it. To rename or remove it, click its name at the top of the window. Removing it signs you out on this computer and deletes what the app stored for it.
 
 To go back to the page you were on, press the arrow at the top left of the window, **⌘[** on macOS or **Alt+←** on Windows and Linux, or the button on the side of your mouse.
 
-A link to another page of the same Plexara opens in the tab you are in, also one that would open a new tab in a browser. To open it in a window of its own, hold **⌘** on macOS or **Ctrl** on Windows and Linux, and click it. Links to other sites open in your browser.
+A link to another page of the same Plexara opens in the same place, also one that would open a new tab in a browser. To open it in a window of its own, hold **⌘** on macOS or **Ctrl** on Windows and Linux, and click it. Links to other sites open in your browser.
+
+### More than one Plexara
+
+To add another, choose **Add a System…** in the menu under the name at the top, or press the button on its setup page. Each then has a tab, and **+** beside the tabs adds the next. To rename, move or remove a tab, right-click it.
 
 ## Signing in
 
@@ -68,7 +74,7 @@ The app goes on when you close its window, so that it can count and notify. To b
 
 To have the app start when you sign in to your computer, choose **Start at Login**: on macOS in the menu **Plexara Desktop**, elsewhere in the menu of the icon beside the clock.
 
-Some Linux desktops show no such icon. There the menu of a tab has both, and starting the app again brings the window back.
+Some Linux desktops show no such icon. There the menu under the name at the top, or of a tab, has both, and starting the app again brings the window back.
 
 Notifications use your operating system's own settings, including Do Not Disturb and Focus. What you are notified about is chosen in Plexara, in your settings for each system.
 
@@ -169,7 +175,7 @@ The app shows web pages from systems it does not control, so it treats them as u
 - Only HTTPS is accepted, and there is no way to ignore a certificate error.
 - Permissions such as camera, microphone and location are refused unless the app has a use for them.
 - Credentials are encrypted with the operating system's key store. Where no key store is available, they are kept only until the app closes.
-- Releases are signed, and an update with a wrong signature is not installed.
+- What the updater reads is signed with a key of this project, and an update with a wrong signature is not installed. The packages have no signature of Apple or Microsoft yet. Each has an attestation that says from which source it was built.
 
 ### Reporting a vulnerability
 
@@ -181,7 +187,7 @@ The app sends no usage data, analytics or crash reports to anybody. It keeps on 
 
 ## Development
 
-The app is being built in the milestones of [issue #1](https://github.com/plexara/desktop/issues/1). So far it adds systems from their link, signs in with the browser, stays signed in, shows each system in its tab, counts what is unread and shows notifications.
+What is left before version 1.0 is in [issue #1](https://github.com/plexara/desktop/issues/1).
 
 You need [Node.js](https://nodejs.org) 26. The exact version the builds use is in `.node-version`.
 
@@ -229,15 +235,17 @@ A Plexara system is not needed for development. The stand-in in `test/stand-in/`
 
 ## Releases and updates
 
-Releases will be published on [GitHub Releases](https://github.com/plexara/desktop/releases) and follow [semantic versioning](https://semver.org).
+Releases are published on [GitHub Releases](https://github.com/plexara/desktop/releases) and follow [semantic versioning](https://semver.org).
 
 | System | Packages |
 |---|---|
-| macOS, Apple silicon and Intel | `.dmg` with a signed and notarized app |
-| Windows, x64 and Arm | installer, signed |
+| macOS, Apple silicon and Intel | `.dmg` |
+| Windows, x64 and Arm | installer |
 | Linux, x64 and Arm | AppImage, `.deb`, `.rpm` |
 
-The app looks for a new version when it starts and every four hours, loads it, and installs it when you quit. **Restart to Update** in its menu does it at once. A `.deb` or `.rpm` is installed only that way, because Linux asks for a password. An update without the signature of this project is refused on every system.
+The packages for macOS and Windows will be signed, and notarized by Apple, as soon as the project has the certificates. [docs/installing.md](docs/installing.md) says what to do until then.
+
+Except on macOS, which needs Apple's signature for it, the app looks for a new version when it starts and every four hours, loads it, and installs it when you quit. **Restart to Update** in its menu does it at once. A `.deb` or `.rpm` is installed only that way, because Linux asks for a password. An update without the signature of this project is refused on every system.
 
 The name of a file has no version, for example `plexara-desktop-mac-arm64.dmg`, so that a setup page can link to the newest one.
 

@@ -4,7 +4,16 @@ import type { ElectronApplication, Frame, Page } from '@playwright/test';
 import type { PlexaraDesktop } from '../../src/shared/portal.ts';
 import { startStandIn } from '../stand-in/server.ts';
 
-import { addSystem, catchMenus, choose, findWindow, test, visiblePages } from './start.ts';
+import {
+  addSystem,
+  catchMenus,
+  choose,
+  findWindow,
+  openLink,
+  setupLink,
+  test,
+  visiblePages,
+} from './start.ts';
 
 type Portal = typeof globalThis & { plexaraDesktop: PlexaraDesktop };
 
@@ -205,7 +214,17 @@ test('takes a click during which a count changes', async ({ app, page, acme }) =
   await expect(page.locator('.tab.active .name')).toHaveText('ACME');
   await click('.tab:nth-child(2)', 1, count(second, 1));
   await expect(page.locator('.tab.active .name')).toHaveText('Example');
+
+  // The same when the whole bar is drawn again, here with a tab for a system that is added.
+  const third = await startStandIn('Third');
+  await click('.tab:first-child', 12, async () => {
+    await openLink(app, setupLink(third, 'Third'));
+    await expect(page.getByRole('heading')).toHaveText('Do you want to add this system?');
+  });
+  await expect(page.locator('.tab.active .name')).toHaveText('ACME');
+  await expect(page.locator('.tab')).toHaveCount(2);
   await other.close();
+  await third.close();
 });
 
 test('opens a path that differs from the page only after its #', async ({ app, page, acme }) => {

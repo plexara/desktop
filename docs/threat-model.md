@@ -29,6 +29,7 @@ This is written before the code it covers, and changes with it. The column **Sta
 | Threat | Defense | State |
 |---|---|---|
 | A page runs programs or reads files | Chromium's sandbox, context isolation, no Node.js, in every renderer | Built |
+| The app runs without the sandbox, because the system does not let it have one | Electron ends by itself then. The start script of an AppImage turns the sandbox off in place of that, as on Ubuntu 23.10 and later. The app does not start with it off, and names the packages that work there | Built |
 | A page uses the camera, the location, a USB device and so on | Every permission is refused, in every session. Only two are given, to the exact origin of a system in its own session: writing text to the clipboard, and filling the screen | Built |
 | A page puts a harmful file on the computer | The person is asked where to save each file, and the app never opens one | Built |
 | A page goes somewhere else and imitates a sign-in | Navigation, redirects, new windows and `<webview>` are refused unless a view allows them. A view, and a second window of the same system, stay on the system's exact origin, redirects included. Other addresses open in the browser | Built |
@@ -83,6 +84,7 @@ Anybody can make the person's computer open a `plexara://` link. It is hostile u
 | Threat | Defense | State |
 |---|---|---|
 | The renewal credential is read from the disk | Encrypted with `safeStorage`. On Linux without a key store it stays in memory | Built |
+| A program of the same person loads code into the app on macOS, to read the credential | The hardened runtime of a signed version refuses it. A version without Apple's signature cannot have that runtime. Such a program is outside of this model in any case | 5 |
 | Cookies are read from the disk | The fuse for cookie encryption. On Linux without a key store this does not protect them, and the cookie lasts 15 minutes | Fuse built |
 | A stolen renewal credential | Each use replaces it, and the server ends the session when an old one is used | Built, and the server |
 | A page gets the renewal credential | Only the main process has it. `renewSession` answers yes or no | Built |
@@ -109,12 +111,13 @@ The app goes on when its window is closed, with the pages of the systems, so tha
 | A change that weakens a protection is merged unseen | Lint refuses the options that turn one off, tests of the running and the packaged app, and a branch rule that needs every check | Built |
 | A change to the gate itself is merged unseen | The checks run the Makefile, the workflows and the settings of the pull request they judge, so they cannot catch this. Only the review by another agent does, and CodeQL's rule, which GitHub holds | Accepted |
 | A harmful GitHub Action | Actions pinned to a commit, the least permissions for each job, no secrets in the checks | Built |
-| A changed package on the release page | The app is signed and notarized on macOS, and the installer is signed on Windows. All are built in a protected environment that a maintainer approves, with checksums and provenance | 5 |
-| A changed update, by somebody who can write to the release page | What the updater reads has a signature with a key that only the release environment has. The app checks it before it downloads anything, on every system, and the checksum of the file after that. What the signature does not cover is refused when the updater would follow it. macOS and Windows then check the signature of the package too | 5 |
-| The package of another kind of computer is offered, which would replace the app and not run | The signature has the name of the file it is in, and each kind of computer has its own | 5 |
+| A changed package on the release page | All are built in a protected environment that a maintainer approves, with checksums and provenance that anybody can check | Built |
+| The same, for a person who checks nothing | The app is signed and notarized on macOS, and the installer is signed on Windows. Until the project has the certificates they are not: the person allows the app by hand, and the system could not tell them that it was changed. They are told to take it only from the setup page or the release page | 5 |
+| A changed update, by somebody who can write to the release page | What the updater reads has a signature with a key that only the release environment has. The app checks it before it downloads anything, on every system, and the checksum of the file after that. What the signature does not cover is refused when the updater would follow it. macOS and Windows then check the signature of the package too, when the installed version has one. Without Apple's signature the app on macOS takes no update at all | Built |
+| The package of another kind of computer is offered, which would replace the app and not run | The signature has the name of the file it is in, and each kind of computer has its own | Built |
 | An old release with a hole is offered as an update | The app never goes back to a lower version. Somebody who can write to the release page can still offer one that is newer than the app and not the newest, or none at all | Accepted |
-| An update tells the release page who asks | The number that `electron-updater` makes for each computer is not sent. GitHub sees the address of the network, as with every download | 5 |
-| A page starts an update, or imitates one | Only the app's own timer and menu do. A page cannot reach them, and its notifications begin with the name of its system | 5 |
+| An update tells the release page who asks | The number that `electron-updater` makes for each computer is not sent. GitHub sees the address of the network, as with every download | Built |
+| A page starts an update, or imitates one | Only the app's own timer and menu do. A page cannot reach them, and its notifications begin with the name of its system | Built |
 | Somebody takes over the release environment | They can release anything. A maintainer's approval for each run and the rule for its tags stand before it | Accepted |
 | Holes in an old Chromium | A supported Electron version, checked every week | Built |
 

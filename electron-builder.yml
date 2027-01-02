@@ -52,3 +52,6 @@ linux:
     - { target: AppImage, arch: [x64, arm64] }
     - { target: deb, arch: [x64, arm64] }
     - { target: rpm, arch: [x64, arm64] }
+
+appImage:
+  executableArgs: [] # otherwise its menu entry turns the sandbox off, and the app does not start
