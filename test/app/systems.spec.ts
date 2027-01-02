@@ -549,6 +549,28 @@ test('says when a system does not answer, and opens it when it does again', asyn
   await again.close();
 });
 
+// Elsewhere the app does not check the spelling.
+if (process.platform === 'darwin') {
+  test('suggests the right spelling of a word', async ({ dataDirectory, acme }) => {
+    const app = await launch(dataDirectory, '-AppleLanguages', '(en-US)');
+    await catchMenus(app);
+    const portal = await addSystem(app, await findWindow(app), acme);
+    await portal.evaluate(() => {
+      document.body.innerHTML = '<textarea aria-label="Message" style="font-size: 30px">';
+    });
+    const field = portal.getByLabel('Message');
+    await field.click();
+    // By itself this word looks to macOS like one of another language.
+    await portal.keyboard.type('presense and when to send it. ');
+    await expect(async () => {
+      await field.click({ button: 'right', position: { x: 60, y: 20 } });
+      expect(await choose(app, 'presence')).toContain('presence');
+    }).toPass();
+    await expect(field).toHaveValue('presence and when to send it. ');
+    await app.close();
+  });
+}
+
 /** Chooses the item of the menu at the top, which has a shortcut. */
 function startAdding(app: ElectronApplication): Promise<void> {
   return app.evaluate(({ Menu }) => {

@@ -26,6 +26,7 @@ The app contains no copy of the portal. Each view loads it from its own system.
 | `src/main/login-item.ts` | Whether the app starts at login |
 | `src/main/find-updates.ts`, `src/main/updates.ts`, `src/main/release-key.ts` | Whether this package gets updates, how it does, and the key that they have to be signed with |
 | `src/main/shell-state.ts`, `src/main/actions.ts` | What the main process tells the app's own page, and what it takes from it |
+| `src/main/spelling.ts` | Has macOS check only English, where that is the only language of the computer |
 | `src/main/links.ts`, `src/main/external.ts` | Read the addresses that come in and go out |
 | `src/main/text.ts` | Makes a text from outside safe to show |
 | `src/main/answer.ts` | Reads what a server answers, up to a limit |

@@ -12,6 +12,7 @@ import { findUpdates } from './find-updates.ts';
 import { findProgram, refreshLoginItem } from './login-item.ts';
 import { describeLoginItem, setAppMenu } from './menus.ts';
 import { Shell } from './shell.ts';
+import { checkOnlyEnglish } from './spelling.ts';
 import { Systems } from './systems.ts';
 import { TrayIcon } from './tray.ts';
 import type { Updates } from './updates.ts';
@@ -157,6 +158,7 @@ if (app.requestSingleInstanceLock()) {
   app.enableSandbox();
   protocol.registerSchemesAsPrivileged([appScheme]);
   confineEverything(app);
+  checkOnlyEnglish();
   // A build that is not installed leaves the links of the computer alone.
   if (app.isPackaged && process.platform === 'win32') {
     app.setAsDefaultProtocolClient('plexara');

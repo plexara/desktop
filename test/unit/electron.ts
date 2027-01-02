@@ -261,6 +261,8 @@ export const app = Object.assign(new EventEmitter(), {
   /** Where the settings of the person are, on Linux. */
   appData: '',
   getPath: () => app.appData,
+  languages: ['en-US'],
+  getPreferredSystemLanguages: () => app.languages,
   opensAtLogin: false,
   getLoginItemSettings: () => ({ openAtLogin: app.opensAtLogin }),
   setLoginItemSettings: vi.fn(({ openAtLogin }: { openAtLogin: boolean }) => {
@@ -277,6 +279,7 @@ export const net = {
   isOnline: vi.fn(() => true),
 };
 export const nativeTheme = Object.assign(new EventEmitter(), { shouldUseDarkColors: false });
+export const systemPreferences = { registerDefaults: vi.fn<(defaults: object) => void>() };
 export const ipcMain = new EventEmitter();
 export const clipboard = { writeText: vi.fn(() => Promise.resolve()) };
 export const autoUpdater = new EventEmitter();
@@ -306,6 +309,7 @@ export function resetElectron(): void {
   app.removeAllListeners();
   app.isPackaged = false;
   app.opensAtLogin = false;
+  app.languages = ['en-US'];
   nativeTheme.shouldUseDarkColors = false;
   nativeTheme.removeAllListeners();
   ipcMain.removeAllListeners();
