@@ -3,7 +3,7 @@
 The desktop app for [Plexara](https://plexara.io), for macOS, Windows and Linux. It keeps each Plexara system you use in its own tab of one window, apart from your browser, and tells you when something needs you.
 
 > [!IMPORTANT]
-> **Status: in development. There is no release to download yet.** This document describes what version 1.0 will do.
+> **Status: an early version.** It has no signature of Apple or Microsoft yet, so you have to allow it on macOS and Windows after you download it: [how to install it](docs/installing.md). On macOS it does not update itself until then.
 
 ## Contents
 
@@ -38,12 +38,12 @@ Plexara Desktop shows the same portal your browser does. It adds what a browser 
 - **Native notifications** that name the system they came from and open the right page when clicked.
 - **Unread counts** on each tab and on the app's icon.
 - **Keeps systems apart.** Each has its own cookies and storage. Being signed in to one gives nothing to another.
-- **Updates itself,** with signed releases.
+- **Updates itself,** with releases that this project signed. On macOS from the first version with Apple's signature on.
 
 ## Setting it up
 
 1. Open the setup page your organization gave you. It is at `/portal/desktop` on your Plexara address, for example `https://data.example.com/portal/desktop`.
-2. Download and install the app.
+2. Download and install the app. You have to allow it on macOS and Windows: [how to install it](docs/installing.md).
 3. Go back to the page and press **Set up the app**. Your browser asks whether to open Plexara Desktop. Allow it.
 4. The app shows the name and address of the system. Check that the address is the one you expect, and confirm.
 5. Sign in when your browser opens the sign-in page.
@@ -169,7 +169,7 @@ The app shows web pages from systems it does not control, so it treats them as u
 - Only HTTPS is accepted, and there is no way to ignore a certificate error.
 - Permissions such as camera, microphone and location are refused unless the app has a use for them.
 - Credentials are encrypted with the operating system's key store. Where no key store is available, they are kept only until the app closes.
-- Releases are signed, and an update with a wrong signature is not installed.
+- What the updater reads is signed with a key of this project, and an update with a wrong signature is not installed. The packages have no signature of Apple or Microsoft yet. Each has an attestation that says from which source it was built.
 
 ### Reporting a vulnerability
 
@@ -181,7 +181,7 @@ The app sends no usage data, analytics or crash reports to anybody. It keeps on 
 
 ## Development
 
-The app is being built in the milestones of [issue #1](https://github.com/plexara/desktop/issues/1). So far it adds systems from their link, signs in with the browser, stays signed in, shows each system in its tab, counts what is unread and shows notifications.
+What is left before version 1.0 is in [issue #1](https://github.com/plexara/desktop/issues/1).
 
 You need [Node.js](https://nodejs.org) 26. The exact version the builds use is in `.node-version`.
 
@@ -229,15 +229,17 @@ A Plexara system is not needed for development. The stand-in in `test/stand-in/`
 
 ## Releases and updates
 
-Releases will be published on [GitHub Releases](https://github.com/plexara/desktop/releases) and follow [semantic versioning](https://semver.org).
+Releases are published on [GitHub Releases](https://github.com/plexara/desktop/releases) and follow [semantic versioning](https://semver.org).
 
 | System | Packages |
 |---|---|
-| macOS, Apple silicon and Intel | `.dmg` with a signed and notarized app |
-| Windows, x64 and Arm | installer, signed |
+| macOS, Apple silicon and Intel | `.dmg` |
+| Windows, x64 and Arm | installer |
 | Linux, x64 and Arm | AppImage, `.deb`, `.rpm` |
 
-The app looks for a new version when it starts and every four hours, loads it, and installs it when you quit. **Restart to Update** in its menu does it at once. A `.deb` or `.rpm` is installed only that way, because Linux asks for a password. An update without the signature of this project is refused on every system.
+The packages for macOS and Windows will be signed, and notarized by Apple, as soon as the project has the certificates. [docs/installing.md](docs/installing.md) says what to do until then.
+
+Except on macOS, which needs Apple's signature for it, the app looks for a new version when it starts and every four hours, loads it, and installs it when you quit. **Restart to Update** in its menu does it at once. A `.deb` or `.rpm` is installed only that way, because Linux asks for a password. An update without the signature of this project is refused on every system.
 
 The name of a file has no version, for example `plexara-desktop-mac-arm64.dmg`, so that a setup page can link to the newest one.
 

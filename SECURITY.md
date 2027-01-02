@@ -14,7 +14,7 @@ We answer within three business days and tell you what we found within seven. We
 
 ## Supported versions
 
-There is no release yet. After the first one, fixes go into the latest version, which the app installs by itself.
+Fixes go into the latest version. The app installs it by itself on Windows and Linux. On macOS it does so from the first version with Apple's signature on, and until then you [install it by hand](docs/installing.md).
 
 ## What belongs here
 

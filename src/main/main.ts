@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { app, powerMonitor, protocol, safeStorage } from 'electron';
+import { app, dialog, powerMonitor, protocol, safeStorage } from 'electron';
 
 import { answerAppPage, appScheme } from './app-page.ts';
 import { showBadge } from './badge.ts';
@@ -154,7 +154,26 @@ function endInOrder(started: Shell): void {
   });
 }
 
-if (app.requestSingleInstanceLock()) {
+/** Where Linux does not let an AppImage have a sandbox, its own start script turns it off. */
+async function refuseWithoutSandbox(): Promise<void> {
+  await app.whenReady();
+  await dialog.showMessageBox({
+    type: 'error',
+    message: 'Plexara Desktop cannot protect you on this system in this way.',
+    detail:
+      'This Linux does not let an AppImage use the sandbox that keeps web pages away from your computer. Install the .deb or .rpm package in its place.',
+  });
+  app.exit(1);
+}
+
+/** Chromium takes the switch with one dash or two, and with any value. Electron has the other way. */
+const isWithoutSandbox =
+  process.argv.some((argument) => /^--?no-sandbox(=|$)/.test(argument)) ||
+  process.env['ELECTRON_DISABLE_SANDBOX'] !== undefined;
+
+if (process.platform === 'linux' && isWithoutSandbox) {
+  void refuseWithoutSandbox();
+} else if (app.requestSingleInstanceLock()) {
   app.enableSandbox();
   protocol.registerSchemesAsPrivileged([appScheme]);
   confineEverything(app);

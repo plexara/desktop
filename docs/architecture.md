@@ -46,7 +46,7 @@ The app contains no copy of the portal. Each view loads it from its own system.
 | `scripts/try.ts`, `scripts/try-sign-in.ts` | `npm run try`: the app with stand-ins, or with a stand-in before a real portal |
 | `scripts/memory.ts` | Measures the memory for [memory.md](memory.md) |
 | `electron-builder.yml` | Packages and fuses |
-| `scripts/package-release.ts`, `scripts/sign-release.ts` | What a release has on top: signed packages, and the signature that the updater wants |
+| `scripts/package-release.ts`, `scripts/sign-release.ts` | What a release has on top: the signatures of its packages where there is a certificate, and the one that the updater wants |
 | `scripts/check-electron.ts` | Whether Electron still supports the version the app has |
 | `test/unit/` | Vitest, without Electron |
 | `test/stand-in/` | A server that stands in for a Plexara, with the contract of the platform |
@@ -81,7 +81,7 @@ The app contains no copy of the portal. Each view loads it from its own system.
 
 **A sign-out names the computer.** The app sends its credential to `/portal/auth/desktop/end`, which works also when the cookie has ended. Only 204 says so. After any other answer, as from a system that is busy or a server on the way, the app signs out with the cookie at `/portal/auth/logout`.
 
-**An update is checked three times.** `electron-updater` reads `latest*.yml` from the newest release. `updates.ts` takes it only with the signature of the release key, so that this holds on Linux too, where a package has no signature that the updater knows. Then the updater compares the checksum of the file, and macOS and Windows the signature of the package. Only a package of a release has the file `app-update.yml`. Every other build leaves itself alone.
+**An update is checked three times.** `electron-updater` reads `latest*.yml` from the newest release. `updates.ts` takes it only with the signature of the release key, so that this holds on Linux too, where a package has no signature that the updater knows. Then the updater compares the checksum of the file, and macOS and Windows the signature of the package, when the installed version has one. Only a package of a release has the file `app-update.yml`. Every other build leaves itself alone.
 
 **An update never cuts anything off.** It is installed after the app has ended in order: pages with unsaved work asked, and the sign-ins are stored. Where that takes an administrator's password, as for `.deb` and `.rpm`, it waits until the person chooses **Restart to Update**.
 

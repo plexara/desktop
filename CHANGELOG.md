@@ -4,7 +4,9 @@ What changes for the people who use the app. The format is that of [Keep a Chang
 
 ## [Unreleased]
 
-There is no release yet.
+## [0.9.0] - 2027-01-02
+
+The first version. It has no signature of Apple or Microsoft yet: [how to install it](docs/installing.md). On macOS it does not update itself.
 
 ### Added
 

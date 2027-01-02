@@ -31,7 +31,7 @@ async function build(url = file) {
 }
 
 const run = (folder: string, changes = {}) =>
-  signRelease({ folder, version, key, releaseKeys: [inPem(keys)], ...changes });
+  signRelease({ folder, version, key, releaseKeys: [inPem(keys)], hasMac: true, ...changes });
 
 it('signs each file so that the app takes it, and under its own name', async () => {
   const folder = await build();
@@ -50,10 +50,20 @@ it('signs each file so that the app takes it, and under its own name', async () 
   }
 });
 
+it('signs a release that has no update for macOS', async () => {
+  const folder = await build();
+  await rm(join(folder, 'latest-mac.yml'));
+  const others = names.filter((name) => name !== 'latest-mac.yml');
+  expect(await run(folder, { hasMac: false })).toEqual(others);
+  await expect(run(folder)).rejects.toThrow('latest-mac.yml, latest.yml, found');
+});
+
 it('signs nothing that is not as expected', async () => {
   const missing = await build();
   await rm(join(missing, 'latest.yml'));
   await expect(run(missing)).rejects.toThrow('expected latest-linux-arm64.yml');
+  // A package for macOS without a signature must not be offered as an update.
+  await expect(run(await build(), { hasMac: false })).rejects.toThrow('found latest-linux-arm64');
   const folder = await build();
   await expect(run(folder, { version: '1.1.1' })).rejects.toThrow('is for 1.1.0');
   const other = inPem(generateKeyPairSync('ed25519'));

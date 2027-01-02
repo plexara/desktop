@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 
 import { testArguments } from '../launch.ts';
-import { test } from './start.ts';
+import { findWindow, launch, test } from './start.ts';
 
 test('opens one window with the page of the app', async ({ app, page, dataDirectory }) => {
   await expect(page).toHaveTitle('Plexara Desktop');
@@ -32,6 +32,35 @@ test('gives the page a sandbox and nothing of Node.js or Electron', async ({ app
     ),
   ).toEqual([]);
 });
+
+if (process.platform === 'linux') {
+  for (const off of ['--no-sandbox', '-no-sandbox', '--no-sandbox=1']) {
+    test(`shows no page when it was started with ${off}`, async ({ dataDirectory }) => {
+      const app = await launch(dataDirectory, off);
+      const look = () =>
+        app.evaluate(({ app, BrowserWindow, webContents }) => ({
+          isReady: app.isReady(),
+          windows: BrowserWindow.getAllWindows().length,
+          pages: webContents.getAllWebContents().length,
+        }));
+      await expect.poll(async () => (await look()).isReady).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 2000)); // the window would be there by then
+      expect(await look()).toEqual({ isReady: true, windows: 0, pages: 0 });
+      await app.evaluate(({ app }) => {
+        setTimeout(() => {
+          app.exit();
+        });
+      });
+    });
+  }
+
+  test('takes no link for a switch', async ({ dataDirectory }) => {
+    const link = 'plexara://connect?v=1&url=https%3A%2F%2Fdata.example.com&name=a-no-sandbox';
+    const app = await launch(dataDirectory, link);
+    await expect((await findWindow(app)).getByLabel('Name of the tab')).toHaveValue('a-no-sandbox');
+    await app.close();
+  });
+}
 
 test('does not let the page leave, open a window or run a script it was given', async ({
   app,
