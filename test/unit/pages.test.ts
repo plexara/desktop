@@ -46,8 +46,16 @@ async function openPage() {
     ownItems: () => [],
   });
   await shell.show();
-  const contents = electron.WebContentsView.all[0]?.webContents;
-  if (contents === undefined) throw new Error('there is no view');
+  const session = electron.sessions.get(`persist:system-${systems.all[0]?.id ?? ''}`);
+  if (session === undefined) throw new Error('there is no session');
+  // Not the first ones there are: a test before this one can have made them a moment late.
+  const view = electron.WebContentsView.all.find(
+    ({ options }) => options.webPreferences['session'] === session,
+  );
+  if (view === undefined) throw new Error('there is no view');
+  const contents = view.webContents;
+  const window = BrowserWindow.all.find(({ children }) => children.has(view));
+  if (window === undefined) throw new Error('there is no window');
   const confined = new Set<Contents>();
   const open = (page: Contents, url: string) => {
     if (!confined.has(page)) app.emit('web-contents-created', {}, page);
@@ -57,9 +65,7 @@ async function openPage() {
     }) => WindowOpenHandlerResponse;
     return handler({ url });
   };
-  const session = electron.sessions.get(`persist:system-${systems.all[0]?.id ?? ''}`);
-  if (session === undefined) throw new Error('there is no session');
-  return { app, shell, systems, contents, open, session, window: BrowserWindow.all[0] };
+  return { app, shell, systems, contents, open, session, window };
 }
 
 describe('the page of a system', () => {
@@ -67,6 +73,7 @@ describe('the page of a system', () => {
     const { contents, open } = await openPage();
     const answer = open(contents, 'https://data.example.com/portal/a');
     expect(answer).toMatchObject({ action: 'allow', outlivesOpener: true });
+    const count = BrowserWindow.all.length;
     const made = new FakeContents();
     // A page chooses these in the third argument of `window.open`.
     const chosen = { frame: false, alwaysOnTop: true, closable: false, webPreferences: {} };
@@ -94,7 +101,7 @@ describe('the page of a system', () => {
     const next = open(second, 'https://data.example.com/portal/b');
     expect(next).toMatchObject({ action: 'allow', outlivesOpener: true });
     next.createWindow?.({});
-    expect(BrowserWindow.all).toHaveLength(3);
+    expect(BrowserWindow.all).toHaveLength(count + 2);
     second.emit('context-menu', {}, { ...parameters, linkURL: 'https://example.com/' });
     expect(menus.shown).toHaveLength(1);
     const event = {
@@ -116,9 +123,9 @@ describe('the page of a system', () => {
 
   it('has the menu to copy and paste, as the page of the app has', async () => {
     const { contents, window } = await openPage();
-    for (const page of [contents, window?.webContents]) {
+    for (const page of [contents, window.webContents]) {
       menus.shown = [];
-      page?.emit('context-menu', {}, { ...parameters, selectionText: 'a' });
+      page.emit('context-menu', {}, { ...parameters, selectionText: 'a' });
       expect(menus.shown).toHaveLength(1);
     }
   });
@@ -159,7 +166,7 @@ describe('a page that asks without end', () => {
   };
 
   it('is quiet for a moment after the person chose to stay', async () => {
-    const { contents, shell } = await openPage();
+    const { contents, shell, window } = await openPage();
     vi.useFakeTimers({ toFake: ['Date'] });
     expect(ask(contents)).toBe(1);
     vi.advanceTimersByTime(2999);
@@ -172,11 +179,11 @@ describe('a page that asks without end', () => {
     shell.go('back');
     expect(ask(contents)).toBe(4);
     shell.selectPlace(0);
-    const { webContents } = BrowserWindow.all[0] ?? {};
-    const id = (webContents?.send.mock.lastCall?.[1] as ShellState).tabs[0]?.id;
+    const { webContents } = window;
+    const id = (webContents.send.mock.lastCall?.[1] as ShellState).tabs[0]?.id;
     electron.ipcMain.emit(
       'shell:act',
-      { sender: webContents, senderFrame: webContents?.mainFrame },
+      { sender: webContents, senderFrame: webContents.mainFrame },
       { do: 'tab-menu', id },
     );
     choose(menus.shown, 'Reload');
@@ -193,16 +200,17 @@ describe('a page that asks without end', () => {
 
 describe('the end of the app', () => {
   it('ends every page, or opens them again when the person stays at one', async () => {
-    const { shell, contents, systems } = await openPage();
+    const { shell, contents, systems, window } = await openPage();
     const other = await systems.add('https://other.example.com', 'Other');
     expect(systems.all).toHaveLength(2);
     expect(other.name).toBe('Other');
     contents.isUnsaved = true;
     shell.selectPlace(1);
-    BrowserWindow.all[0]?.close();
+    const count = BrowserWindow.all.length;
+    window.close();
     expect(await shell.leave()).toBe(false);
     expect(dialog.showMessageBoxSync).toHaveBeenCalledOnce();
-    expect(BrowserWindow.all).toHaveLength(2);
+    expect(BrowserWindow.all).toHaveLength(count + 1);
     expect(contents.isDestroyed()).toBe(false);
     dialog.showMessageBoxSync.mockReturnValueOnce(0);
     expect(await shell.leave()).toBe(true);
@@ -238,7 +246,7 @@ describe('a second window', () => {
   });
 
   it('is what Back, Reload and the zoom are about while it is in front', async () => {
-    const { contents, open, shell } = await openPage();
+    const { contents, open, shell, window } = await openPage();
     open(contents, 'https://data.example.com/portal/a').createWindow?.({});
     const second = BrowserWindow.all.at(-1);
     BrowserWindow.focused = second ?? null;
@@ -251,7 +259,7 @@ describe('a second window', () => {
     expect(second?.webContents.navigationHistory.goForward).toHaveBeenCalledOnce();
     expect(second?.webContents.zoomLevel).toBe(0.5);
     expect(second?.webContents.reload).toHaveBeenCalledOnce();
-    BrowserWindow.focused = BrowserWindow.all[0] ?? null;
+    BrowserWindow.focused = window;
     choose(menus.app, 'Reload');
     expect(shell.activeContents).toBeUndefined();
     expect(second?.webContents.reload).toHaveBeenCalledOnce();

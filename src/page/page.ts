@@ -24,6 +24,8 @@ const mark = 'mark.svg';
 let shown: ShellState | undefined;
 /** New tabs in the place of the old ones would end it. */
 let isDragging = false;
+/** Nor would a click count that began on a button which is not there any more when it ends. */
+let isPressed = false;
 /** What the bar shows, without the counts. */
 let drawn = '';
 
@@ -43,6 +45,19 @@ shell.onState((state) => {
 for (const move of ['back', 'forward'] as const) {
   find(move).addEventListener('click', () => {
     shell.act({ do: move });
+  });
+}
+strip.addEventListener('pointerdown', ({ button, ctrlKey }) => {
+  isPressed = button === 0 && !ctrlKey; // the others open a menu, and the page does not hear the end
+});
+for (const end of ['pointerup', 'pointercancel', 'contextmenu', 'blur']) {
+  window.addEventListener(end, () => {
+    if (!isPressed) return;
+    // The click comes after this event.
+    setTimeout(() => {
+      isPressed = false;
+      if (shown !== undefined) drawTabs(shown);
+    });
   });
 }
 new ResizeObserver(() => {
@@ -73,10 +88,8 @@ function drawTabs(state: ShellState): void {
     screen.kind === 'address',
     tabs.map((tab) => ({ ...tab, unread: 0 })),
   ]);
-  if (drawing === drawn) {
-    // A count changes at any moment, and a click that has begun would be lost with its button.
-    showCounts(bar, tabs);
-  } else {
+  if (drawing === drawn) showCounts(bar, tabs);
+  else if (!isPressed) {
     drawn = drawing;
     drawBar(state);
   }
