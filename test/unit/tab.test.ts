@@ -568,23 +568,117 @@ describe('Tab', () => {
     const { tab, contents } = createTab();
     app.emit('web-contents-created', {}, contents);
     const open = contents.setWindowOpenHandler.mock.lastCall?.[0] as (details: object) => object;
+    const wanted = { url: `${origin}/portal/`, disposition: 'new-window' };
     const windows = Array.from({ length: 10 }, () => new FakeContents());
     for (const window of windows) {
-      expect(open({ url: `${origin}/portal/` })).toEqual({ action: 'allow' });
+      expect(open(wanted)).toEqual({ action: 'allow' });
       tab.adopt(window as unknown as Electron.WebContents);
     }
-    expect(open({ url: `${origin}/portal/` })).toEqual({ action: 'deny' });
+    expect(open(wanted)).toEqual({ action: 'deny' });
     windows[0]?.close();
-    expect(open({ url: `${origin}/portal/` })).toEqual({ action: 'allow' });
+    expect(open(wanted)).toEqual({ action: 'allow' });
     contents.isUnsaved = true;
     contents.once('will-prevent-unload', () => {
-      expect(open({ url: `${origin}/portal/` })).toEqual({ action: 'deny' }); // the app is ending
+      expect(open(wanted)).toEqual({ action: 'deny' }); // the app is ending
     });
     expect(await tab.leave()).toBe(false);
-    expect(open({ url: `${origin}/portal/` })).toEqual({ action: 'allow' }); // it stayed after all
+    expect(open(wanted)).toEqual({ action: 'allow' }); // it stayed after all
     tab.close();
     await settle();
     expect(windows.every((window) => window.isDestroyed())).toBe(true);
+  });
+
+  describe('a link that asks for a new tab', () => {
+    function start() {
+      const app = new EventEmitter();
+      confineEverything(app as App);
+      const made = createTab();
+      const follow = (contents: FakeContents, path: string) => {
+        const open = contents.setWindowOpenHandler.mock.lastCall?.[0] as (it: object) => object;
+        const answer = open({ url: origin + path, disposition: 'foreground-tab' });
+        expect(answer).toEqual({ action: 'deny' });
+      };
+      const addWindow = () => {
+        const second = new FakeContents();
+        app.emit('web-contents-created', {}, second);
+        made.tab.adopt(second as unknown as Electron.WebContents);
+        return second;
+      };
+      app.emit('web-contents-created', {}, made.contents);
+      return { ...made, follow, addWindow };
+    }
+
+    const assign = (path: string) => `location.assign("${origin}${path}")`;
+
+    it('opens in the page that has it, which goes there itself', async () => {
+      const { tab, contents, follow, addWindow } = start();
+      await tab.open();
+      const second = addWindow();
+      contents.loadURL.mockClear();
+      follow(contents, '/portal/resources/1?a="b#c');
+      expect(contents.runInPage).toHaveBeenCalledExactlyOnceWith(
+        assign('/portal/resources/1?a=%22b#c'),
+      );
+      expect(second.runInPage).not.toHaveBeenCalled();
+      follow(second, '/portal/resources/2');
+      expect(second.runInPage).toHaveBeenCalledExactlyOnceWith(assign('/portal/resources/2'));
+      expect(contents.runInPage).toHaveBeenCalledOnce();
+      expect(contents.loadURL).not.toHaveBeenCalled(); // it would count as a click
+      expect(second.loadURL).not.toHaveBeenCalled();
+    });
+
+    it('does not take the place of what is about to open', async () => {
+      const { tab, contents, follow } = start();
+      contents.loadURL.mockResolvedValueOnce(undefined); // it takes its time
+      await tab.open('/portal/inbox');
+      follow(contents, '/portal/a');
+      expect(contents.runInPage).not.toHaveBeenCalled();
+    });
+
+    it('has ten at most that the page did not begin', async () => {
+      const { tab, contents, follow } = start();
+      await tab.open();
+      const waiting = Array.from({ length: 10 }, () => Promise.withResolvers<undefined>());
+      for (const { promise } of waiting) {
+        contents.runInPage.mockReturnValueOnce(promise);
+        follow(contents, '/portal/a');
+      }
+      follow(contents, '/portal/b');
+      expect(contents.runInPage).toHaveBeenCalledTimes(10);
+      waiting[0]?.reject(new Error('the frame is gone'));
+      await settle();
+      contents.runInPage.mockReturnValueOnce(new Promise(() => undefined));
+      follow(contents, '/portal/b');
+      expect(contents.runInPage).toHaveBeenCalledTimes(11);
+      follow(contents, '/portal/c');
+      expect(contents.runInPage).toHaveBeenCalledTimes(11);
+      contents.emit('did-navigate', {}, `${origin}/portal/a`, 200); // after a crash
+      follow(contents, '/portal/c');
+      expect(contents.runInPage).toHaveBeenLastCalledWith(assign('/portal/c'));
+    });
+
+    it('opens nothing while the pages end, or in one that was replaced', async () => {
+      const { tab, contents, follow, addWindow } = start();
+      await tab.open();
+      const second = addWindow();
+      contents.isUnsaved = true;
+      contents.once('will-prevent-unload', () => {
+        follow(contents, '/portal/a');
+      });
+      second.isUnsaved = true;
+      second.once('will-prevent-unload', (event: Event) => {
+        follow(second, '/portal/a');
+        event.preventDefault();
+      });
+      expect(await tab.leave()).toBe(false);
+      const leaving = tab.signOut();
+      await vi.advanceTimersByTimeAsync(10_000); // the page that has unsaved work is given time
+      await leaving;
+      follow(contents, '/portal/a');
+      follow(second, '/portal/a');
+      expect(contents.runInPage).not.toHaveBeenCalled();
+      expect(second.runInPage).not.toHaveBeenCalled();
+    });
   });
 
   it('lets a page ask before the app ends, and opens it again when the app stays', async () => {

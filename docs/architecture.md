@@ -70,6 +70,8 @@ The app contains no copy of the portal. Each view loads it from its own system.
 
 **A notification opens in the page that is there.** The app hands its path to the page, which keeps what the person has open. When the page has no callback, or there is no page, the app loads the path. The tab keeps it until a page has loaded, also while the system does not answer or the person signs in.
 
+**A link opens where it is.** The portal has links that ask for a new tab, which the app does not have inside a system. One to a page of the same system opens in the page that has it, and Back returns from there. A second window is for a click with a key held, and for a page that asks for a window with a size. Other addresses go to the browser. The main process only has the page go there, so the rules for every other link apply. If it opened the address itself, Electron would tell the page that the person had just clicked in it.
+
 **A page ends with its sign-in.** When the person signs out or the system refuses, the tab ends its page and its second windows, and makes an empty page. So nothing of the system goes on behind the sign-in screen, and nothing can store something after the rest was deleted.
 
 **The app asks before it ends.** Each page with unsaved work may ask, as when a browser closes a tab. If the person stays, the tabs whose page has ended open again.

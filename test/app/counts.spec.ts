@@ -86,7 +86,7 @@ test('gives its interface to the pages of the portal, and to nothing else', asyn
   expect(await hasBridge(page)).toBe(false);
 
   const opening = app.waitForEvent('window');
-  await portal.evaluate(() => void window.open('/portal/plain', '_blank', 'noopener'));
+  await portal.evaluate(() => void window.open('/portal/plain', '_blank', 'popup,noopener'));
   const second = await opening;
   await expect(second.locator('p')).toHaveText('Plain');
   expect(await hasBridge(second)).toBe(true);
@@ -200,7 +200,7 @@ test('takes a click during which a count changes', async ({ app, page, acme }) =
   expect(await choose(app, '')).toContain('Rename…');
 
   const second = await addSystem(app, page, other, 'Example');
-  await expect(page.locator('.tab.active')).toHaveText('Example');
+  await expect(page.locator('.tab.active .name')).toHaveText('Example');
   await click('.tab:first-child', 12, count(portal, 12));
   await expect(page.locator('.tab.active .name')).toHaveText('ACME');
   await click('.tab:nth-child(2)', 1, count(second, 1));
@@ -269,6 +269,6 @@ test('opens what a notification is about, also when the window is closed', async
   await notifications.click(0);
   await expect(portal.locator('#opened')).toHaveText('Opened /portal/?item=7');
   await expect.poll(() => visiblePages(app)).toEqual([`${acme.origin}/portal/`]);
-  await expect((await findWindow(app)).locator('.tab.active')).toHaveText('ACME');
+  await expect((await findWindow(app)).locator('.tab.active .name')).toHaveText('ACME');
   await other.close();
 });

@@ -34,6 +34,8 @@ const stillNew = 10_000;
 /** The network may be back a moment later, and a page that hears no takes itself for signed out. */
 const stillFailed = 1000;
 const maxWindows = 10;
+/** A page that is busy can ask for more without end. */
+const maxLinks = 10;
 
 /** What a page of a system runs with. The app has no use for `alert`, and it stops every tab. */
 export const pagePreferences = {
@@ -53,6 +55,8 @@ export class Tab {
   /** Kept beside the view, which has none any more when the page closed itself. */
   #contents: WebContents;
   readonly #windows = new Set<WebContents>();
+  /** How many links each page was told to follow and has not begun to. */
+  readonly #links = new WeakMap<WebContents, { count: number }>();
   #phase: Phase = { kind: 'loading' };
   #timer: NodeJS.Timeout | undefined;
   /** Counts what the tab was told to do, so that something slow stops when it is out of date. */
@@ -118,9 +122,7 @@ export class Tab {
 
   /** Goes to the page that the person had open before, or back from there. */
   go(move: Move): void {
-    // Something else is about to open, and this would take its place.
-    if (this.#phase.kind !== 'open' || this.#isAwaited || this.#isShut) return;
-    goThrough(this.#contents, move);
+    if (this.#mayMove) goThrough(this.#contents, move);
   }
 
   /**
@@ -263,6 +265,23 @@ export class Tab {
     else if (this.#phase.kind === 'problem') await this.open();
   }
 
+  /**
+   * Opens a link that asks for a new tab where it is. Back returns to the page that has it. The page
+   * goes there itself, under the rules of every link. `loadURL` would also have it take the person
+   * for active, and it could fill the screen without a click.
+   */
+  #openLink(url: URL, contents: WebContents): void {
+    const isFree = contents === this.#contents ? this.#mayMove : !this.#isEnding;
+    const links = this.#links.get(contents) ?? { count: 0 };
+    if (!isFree || !this.#has(contents) || links.count >= maxLinks) return;
+    this.#links.set(contents, links);
+    links.count += 1;
+    contents.mainFrame
+      .executeJavaScript(`location.assign(${JSON.stringify(url.href)})`)
+      .catch(() => undefined) // the page ended first
+      .finally(() => (links.count -= 1));
+  }
+
   /** Decides on a page of the system that is about to open. The sign-in pages do not. */
   mayOpen(url: URL, contents: WebContents): boolean {
     if (!this.#has(contents)) return false; // it is ending
@@ -400,12 +419,17 @@ export class Tab {
   }
 
   #permit(contents: WebContents): void {
+    // A page that crashed never says that it began.
+    contents.on('did-navigate', () => this.#links.delete(contents));
     permitPage(contents, {
       origin: this.#options.system.origin,
       mayOpen: (url) => this.mayOpen(url, contents),
       openOutside: (address) => {
         // While the app opens the portal, nobody asked for the browser.
         if (contents !== this.#contents || !this.#isAwaited) this.#options.openOutside(address);
+      },
+      openLink: (url) => {
+        this.#openLink(url, contents);
       },
       openWindow: () =>
         this.#has(contents) && !this.#isEnding && this.#windows.size < maxWindows
@@ -431,6 +455,11 @@ export class Tab {
         if (contents === this.#contents) this.#isListening = true;
       },
     });
+  }
+
+  /** Whether the page can go elsewhere. Something that is about to open would lose its place. */
+  get #mayMove(): boolean {
+    return this.#phase.kind === 'open' && !this.#isAwaited && !this.#isShut && !this.#isEnding;
   }
 
   /** Whether the tab opens nothing, for the moment or ever. */

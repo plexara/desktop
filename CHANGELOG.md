@@ -8,8 +8,9 @@ There is no release yet.
 
 ### Added
 
-- A tab for each Plexara system, added with the link on its setup page or by its address. With one system there are no tabs.
+- A tab for each Plexara system, added with the link on its setup page or by its address. Each tab shows the keys that open it. With one system there are no tabs.
 - Back and Forward in each system, as buttons at the top of the window, in the **View** menu and on the keyboard.
+- Links inside a Plexara open in its tab, and links to other sites in your browser.
 - Sign-in with your own browser. The app stays signed in and keeps the sign-in encrypted.
 - Unread counts on each tab and on the app's icon.
 - Notifications that name their system. A click opens the page they are about.

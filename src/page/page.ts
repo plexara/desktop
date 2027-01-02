@@ -82,7 +82,8 @@ function drawTabs(state: ShellState): void {
   }
 }
 
-function drawBar({ bar, tabs, screen }: ShellState): void {
+function drawBar(state: ShellState): void {
+  const { bar, tabs } = state;
   const focused = strip.contains(document.activeElement) ? document.activeElement : null;
   const id = focused instanceof HTMLElement ? focused.dataset['id'] : undefined;
   strip.querySelector('input')?.blur(); // keeps the name that is being typed
@@ -90,19 +91,18 @@ function drawBar({ bar, tabs, screen }: ShellState): void {
   if (bar === 'title') {
     strip.replaceChildren(...(only === undefined ? drawAppName() : [drawTitle(only)]));
   } else {
-    strip.replaceChildren(...drawEntries(tabs, screen));
+    strip.replaceChildren(...drawEntries(state));
     hideTabsThatDoNotFit(tabs);
   }
   if (id !== undefined) strip.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus();
   selectField();
 }
 
-function drawEntries(tabs: readonly TabView[], screen: Screen): HTMLElement[] {
-  const entries = tabs.map((tab, place) => drawTab(tab, place));
+function drawEntries({ tabs, screen, platform }: ShellState): HTMLElement[] {
+  const entries = tabs.map((tab, place) => drawTab(tab, place, platform === 'darwin'));
   if (isAdding(screen)) {
     entries.push(
       element('div', { className: 'tab active' }, [
-        drawLogo(mark),
         element('span', { className: 'name', textContent: 'New system' }),
       ]),
     );
@@ -153,7 +153,7 @@ function drawAppName(): HTMLElement[] {
 
 /** The name of the only system. A click opens the menu that a tab has. */
 function drawTitle(tab: TabView): HTMLElement {
-  if (tab.isRenaming) return drawRenaming(tab, 'title');
+  if (tab.isRenaming) return drawRenaming(tab, 'title', [drawLogo(tab.logo)]);
   const button = drawButton('title', tab.id, drawLogo(tab.logo));
   label(button, tab);
   button.ariaHasPopup = 'menu';
@@ -165,10 +165,14 @@ function drawTitle(tab: TabView): HTMLElement {
   return button;
 }
 
-function drawTab(tab: TabView, place: number): HTMLElement {
-  if (tab.isRenaming) return drawRenaming(tab);
-  const button = drawButton('tab', tab.id, drawLogo(tab.logo));
+function drawTab(tab: TabView, place: number, isMac: boolean): HTMLElement {
+  const keys = drawKeys(place, isMac);
+  if (tab.isRenaming) return drawRenaming(tab, 'tab active', keys);
+  const button = drawButton('tab', tab.id, ...keys);
   label(button, tab);
+  if (keys.length > 0) {
+    button.ariaKeyShortcuts = `${isMac ? 'Meta' : 'Control'}+${String(place + 1)}`;
+  }
   button.classList.toggle('active', tab.isActive);
   if (tab.isActive) button.setAttribute('aria-current', 'page');
   button.addEventListener('click', () => {
@@ -197,7 +201,14 @@ function drawTab(tab: TabView, place: number): HTMLElement {
   return button;
 }
 
-function drawRenaming(tab: TabView, className = 'tab active'): HTMLElement {
+/** The keys that open the tab. The menu has them for the first nine. */
+function drawKeys(place: number, isMac: boolean): HTMLElement[] {
+  if (place >= 9) return [];
+  const textContent = `${isMac ? '⌘' : 'Ctrl+'}${String(place + 1)}`;
+  return [element('span', { className: 'keys', textContent })];
+}
+
+function drawRenaming(tab: TabView, className: string, before: HTMLElement[]): HTMLElement {
   const field = element('input', { value: tab.name, maxLength: 60, ariaLabel: 'Name of the tab' });
   let isDone = false;
   const finish = (name: string) => {
@@ -213,7 +224,7 @@ function drawRenaming(tab: TabView, className = 'tab active'): HTMLElement {
   field.addEventListener('blur', () => {
     finish(field.value);
   });
-  return element('div', { className }, [drawLogo(tab.logo), field]);
+  return element('div', { className }, [...before, field]);
 }
 
 function describeTab({ name, unread }: Pick<TabView, 'name' | 'unread'>): string {

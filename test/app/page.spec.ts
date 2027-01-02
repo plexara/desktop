@@ -60,6 +60,28 @@ test('renames a tab from its menu', async ({ app, page }) => {
   await expect(names(page)).toHaveText(['By a click', ...all.slice(1)]);
 });
 
+const command = process.platform === 'darwin' ? '⌘' : 'Ctrl+';
+
+test('shows on each tab the keys that open it', async ({ app, page }) => {
+  const keys = page.locator('.tab .keys');
+  await expect(keys).toHaveText([1, 2, 3].map((number) => command + String(number)));
+  await expect(page.locator('.tab img')).toHaveCount(0);
+  // The name for a screen reader stays the name, and the keys are told apart from it.
+  const second = page.getByRole('button', { name: 'System number 1', exact: true });
+  await expect(second).toHaveAttribute('aria-keyshortcuts', /^(Meta|Control)\+2$/);
+  const shortcuts = await app.evaluate(({ Menu }) =>
+    Menu.getApplicationMenu()
+      ?.items.flatMap((it) => it.submenu?.items ?? [])
+      .filter((it) => /^System \d$/.test(it.label))
+      .map((it) => it.accelerator),
+  );
+  expect(shortcuts?.slice(0, 2)).toEqual(['CmdOrCtrl+1', 'CmdOrCtrl+2']);
+  await second.click({ button: 'right' });
+  await choose(app, 'Rename…');
+  await expect(page.getByLabel('Name of the tab')).toBeFocused();
+  await expect(keys).toHaveCount(3);
+});
+
 test('moves a tab by dragging it', async ({ page }) => {
   await expect(names(page)).toHaveText(all);
   // In the first moment after the start, Chromium on a busy Linux does not begin every drag: the page
@@ -114,6 +136,7 @@ test.describe('with more tabs than fit', () => {
     await expect(more).toBeVisible();
     await expect(page.getByRole('heading')).toHaveText('Sign in to System number 0');
     const shown = await page.locator('.tab:visible').count();
+    await expect(page.locator('.tab .keys')).toHaveCount(9); // there are no more keys
     await more.click();
     const listed = await choose(app, 'System number 13');
     expect(listed).toHaveLength(14 - shown);

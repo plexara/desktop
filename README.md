@@ -30,7 +30,7 @@ Plexara Desktop shows the same portal your browser does. It adds what a browser 
 
 ## What it does
 
-- **A tab for each system,** across the top of the window. Rename them and put them in the order you want. With one system there are no tabs, only its name.
+- **A tab for each system,** across the top of the window. Rename them and put them in the order you want. Each shows the keys that open it, such as **⌘1** or **Ctrl+1**. With one system there are no tabs, only its name.
 - **Back and Forward,** as in a browser, for when a link took you away from what you were doing. Each system has its own.
 - **Set up with a link or an address.** Press the button on the setup page your organization gives you, or type the address of your Plexara. There is no list of servers to search.
 - **Signs in through your own browser,** so your password manager, passkeys and security keys work as they always do.
@@ -53,6 +53,8 @@ You can also type the address of your Plexara in the app, or paste the address o
 To rename, move or remove a tab, right-click it. With one system, click its name at the top of the window. Removing a tab signs you out of that system on this computer and deletes what the app stored for it.
 
 To go back to the page you were on, press the arrow at the top left of the window, **⌘[** on macOS or **Alt+←** on Windows and Linux, or the button on the side of your mouse.
+
+A link to another page of the same Plexara opens in the tab you are in, also one that would open a new tab in a browser. To open it in a window of its own, hold **⌘** on macOS or **Ctrl** on Windows and Linux, and click it. Links to other sites open in your browser.
 
 ## Signing in
 
@@ -106,7 +108,7 @@ The app always asks the person to confirm before it adds a system.
 
 ### Network
 
-The app connects to the Plexara systems a person has added, and to GitHub for updates. Each tab shows the logo that its system names, from the address it names. Pages of the portal load what they load in a browser. The app follows the operating system's proxy settings.
+The app connects to the Plexara systems a person has added, and to GitHub for updates. It shows the logo that a system names, from the address it names. Pages of the portal load what they load in a browser. The app follows the operating system's proxy settings.
 
 ## How it works
 

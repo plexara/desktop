@@ -7,7 +7,9 @@ export interface SystemPage {
   mayOpen(url: URL): boolean;
   /** An address that is not of the system. */
   openOutside(address: string): void;
-  /** "Open in a new tab": gives the window for a page of the system. */
+  /** A link that asks for a new tab, to a page of the system. */
+  openLink(url: URL): void;
+  /** The person held a key for a new window, or the page asks for one: gives it. */
   openWindow(): WindowOpenHandlerResponse;
 }
 
@@ -76,10 +78,12 @@ function confinePage(contents: WebContents): void {
   contents.on('will-attach-webview', (event) => {
     event.preventDefault();
   });
-  contents.setWindowOpenHandler(({ url }) => {
+  contents.setWindowOpenHandler(({ url, disposition, postBody }) => {
     const page = pages.get(contents);
-    if (page !== undefined && originOf(url) === page.origin) return page.openWindow();
-    page?.openOutside(url);
+    if (page === undefined || originOf(url) !== page.origin) page?.openOutside(url);
+    // A form that is sent to a new tab has more than an address.
+    else if (disposition !== 'foreground-tab' || postBody) return page.openWindow();
+    else page.openLink(new URL(url));
     return { action: 'deny' };
   });
 }

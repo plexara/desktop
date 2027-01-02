@@ -14,6 +14,7 @@ process.kill = () => {
 interface Frame {
   url: string;
   origin: string;
+  executeJavaScript?: (script: string) => Promise<unknown>;
 }
 
 /** The messages of one page. */
@@ -29,7 +30,13 @@ class FakeIpc extends EventEmitter {
 export class FakeContents extends EventEmitter {
   url = '';
   zoomLevel = 0;
-  readonly mainFrame: Frame = { url: 'plexara-desktop://app/index.html', origin: 'null' };
+  /** What a page is told to run, as if it did so itself. */
+  readonly runInPage = vi.fn<(script: string) => Promise<unknown>>(() => Promise.resolve());
+  readonly mainFrame: Frame = {
+    url: 'plexara-desktop://app/index.html',
+    origin: 'null',
+    executeJavaScript: this.runInPage,
+  };
   readonly ipc = new FakeIpc();
   readonly getURL = () => this.url;
   readonly loadURL = vi.fn((url: string) => {

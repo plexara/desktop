@@ -164,6 +164,7 @@ describe('permitPage', () => {
       origin,
       mayOpen: vi.fn<(url: URL) => boolean>(() => mayOpen),
       openOutside: vi.fn<(address: string) => void>(),
+      openLink: vi.fn<(url: URL) => void>(),
       openWindow: () => window,
     };
     permitPage(contents as unknown as WebContents, page);
@@ -175,15 +176,20 @@ describe('permitPage', () => {
           contents.emit(name, event);
           return event.preventDefault.mock.calls.length === 0;
         }),
-      open: (url: string) =>
-        contents.setWindowOpenHandler.mock.calls[0]?.[0]({ url } as Electron.HandlerDetails),
+      open: (url: string, details: Partial<Electron.HandlerDetails> = {}) =>
+        contents.setWindowOpenHandler.mock.calls[0]?.[0]({
+          url,
+          disposition: 'foreground-tab',
+          ...details,
+        } as Electron.HandlerDetails),
     };
   }
 
   it('does the same for a system of a development build', () => {
     const { page, open } = start();
     page.origin = 'http://127.0.0.1:8080';
-    expect(open('http://127.0.0.1:8080/portal/')).toEqual({ action: 'allow' });
+    open('http://127.0.0.1:8080/portal/');
+    expect(page.openLink).toHaveBeenCalledOnce();
   });
 
   it('lets a page go where its system says it may', () => {
@@ -234,7 +240,28 @@ describe('permitPage', () => {
     expect(page.openOutside).not.toHaveBeenCalled();
   });
 
-  it('gives the system a window for its own pages', () => {
-    expect(start().open(`${origin}/portal/`)).toEqual({ action: 'allow' });
+  it('opens a link to a page of the system where it is', () => {
+    const { page, open } = start();
+    expect(open(`${origin}/portal/a?b#c`)).toEqual({ action: 'deny' });
+    expect(page.openLink.mock.calls.map(([url]) => url.href)).toEqual([`${origin}/portal/a?b#c`]);
+    expect(page.openOutside).not.toHaveBeenCalled();
+  });
+
+  it('gives the system a window when the click or the page asks for one', () => {
+    const { page, open } = start();
+    const postBody = { contentType: 'text/plain', data: [] };
+    for (const details of [
+      { disposition: 'background-tab' },
+      { disposition: 'new-window' },
+      { postBody },
+    ] as const)
+      expect(open(`${origin}/portal/`, details)).toEqual({ action: 'allow' });
+    expect(page.openLink).not.toHaveBeenCalled();
+  });
+
+  it('gives no window for another address, however it was clicked', () => {
+    const { page, open } = start();
+    expect(open('https://example.com/', { disposition: 'new-window' })).toEqual({ action: 'deny' });
+    expect(page.openOutside).toHaveBeenCalledExactlyOnceWith('https://example.com/');
   });
 });

@@ -102,7 +102,7 @@ if (process.platform !== 'win32') {
 test('a page cannot stop the app with dialogs', async ({ app, page, acme }) => {
   const portal = await addSystem(app, page, acme);
   const opening = app.waitForEvent('window');
-  await portal.evaluate(() => void window.open('/portal/'));
+  await portal.evaluate(() => void window.open('/portal/', '_blank', 'popup'));
   const second = await opening;
   await expect(second.getByRole('heading')).toHaveText('ACME');
   const countDialogs = await app.evaluateHandle(({ dialog }) => {
@@ -156,7 +156,7 @@ test('nothing of a system stays after the person signed out', async ({ app, page
     addEventListener('pagehide', () => {
       localStorage.setItem('draft', 'late');
     });
-    window.open('/portal/');
+    window.open('/portal/', '_blank', 'popup');
   });
   await expect.poll(() => app.windows().length).toBe(3);
   const processes = await app.evaluate(({ webContents }) =>
@@ -238,7 +238,7 @@ test('the app ends when it is told to, also without a system', async ({ app, pag
   await ended;
 });
 
-for (const feature of ['noopener', 'popup']) {
+for (const feature of ['noopener', 'popup', 'popup,noopener']) {
   test(`a page cannot get past the sign-out with a new window, ${feature}`, async ({
     app,
     page,
@@ -246,10 +246,15 @@ for (const feature of ['noopener', 'popup']) {
   }) => {
     const portal = await addSystem(app, page, acme);
     await portal.evaluate((feature) => {
-      location.href = '/portal/auth/logout';
-      const start = Date.now();
-      while (Date.now() - start < 300) window.open('/portal/desktop', '_blank', feature);
-      setInterval(() => window.open('/portal/desktop', '_blank', feature), 1);
+      // Later, because the page can end while this runs.
+      setTimeout(() => {
+        // A link that asks for a new tab opens in this page, in the place of what is on its way.
+        if (feature === 'noopener') window.open('/portal/auth/logout', '_blank', feature);
+        else location.href = '/portal/auth/logout';
+        const start = Date.now();
+        while (Date.now() - start < 300) window.open('/portal/desktop', '_blank', feature);
+        setInterval(() => window.open('/portal/desktop', '_blank', feature), 1);
+      });
     }, feature);
     await expect(page.getByRole('heading')).toHaveText('Sign in to ACME');
     await page.waitForTimeout(500);
@@ -297,6 +302,55 @@ test('a page cannot stop the app with questions', async ({ app, page, acme }) =>
   await answerQuestions(app, 'Leave'); // so that the app can end
 });
 
+test('a link that opens in its page does not count as a click of the person', async ({
+  app,
+  page,
+  acme,
+}) => {
+  // This one answers, and there is no page in it. So the one that asked stays.
+  acme.routes['GET /portal/nothing'] = (_request, response) => {
+    response.writeHead(204).end();
+  };
+  const isActive = new Promise<string>((resolve) => {
+    acme.routes['GET /portal/said'] = (_request, response, url) => {
+      response.writeHead(204).end();
+      resolve(url.search);
+    };
+  });
+  // The page does all of it by itself, because whatever a test runs in a page counts as a click.
+  acme.routes['GET /portal/eager'] = (_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/html' }).end(`<script>
+      setTimeout(() => window.open('/portal/nothing', '_blank', 'noopener'), 100);
+      setTimeout(() => fetch('/portal/said?' + navigator.userActivation.hasBeenActive), 1500);
+    </script>`);
+  };
+  const portal = await addSystem(app, page, acme);
+  const asked = portal.waitForRequest('**/portal/nothing');
+  await portal.goto(`${acme.origin}/portal/eager`);
+  await asked;
+  expect(await isActive).toBe('?false');
+});
+
+test('links still open after the person chose to stay many times', async ({ app, page, acme }) => {
+  const portal = await addSystem(app, page, acme);
+  await leaveUnsaved(portal);
+  const count = await answerQuestions(app, 'Stay');
+  await portal.evaluate(async () => {
+    for (let times = 0; times < 25; times += 1) {
+      window.open('/portal/resources/1', '_blank', 'noopener');
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+  });
+  expect(await count()).toBe(1);
+  expect(portal.url()).toBe(`${acme.origin}/portal/`);
+  await answerQuestions(app, 'Leave');
+  await page.waitForTimeout(3000); // the page cannot ask again so soon
+  await portal.evaluate(() => {
+    setTimeout(() => window.open('/portal/resources/2', '_blank', 'noopener'));
+  });
+  await portal.waitForURL('**/portal/resources/2');
+});
+
 test('a logo that takes for ever to draw does not stop the app', async ({ app, page, acme }) => {
   const shape = '<rect width="192" height="192" filter="url(#f)"/>';
   const filter =
@@ -328,24 +382,21 @@ test('a logo that takes for ever to draw does not stop the app', async ({ app, p
 });
 
 test('a large logo is drawn', async ({ app, page, acme }) => {
-  const other = await startStandIn('Example');
   const mark = readFileSync('assets/plexara-mark.svg', 'utf8');
-  other.routes['GET /portal/logo.svg'] = (_request, response) => {
+  acme.routes['GET /portal/logo.svg'] = (_request, response) => {
     response
       .writeHead(200, { 'Content-Type': 'image/svg+xml' })
       .end(mark.replace('</svg>', `<!--${'x'.repeat(900_000)}--></svg>`));
   };
   await addSystem(app, page, acme);
-  await addSystem(app, page, other, 'Example');
-  await expect(page.locator('.tab img').nth(1)).toHaveAttribute('src', /^logo\//);
-  await other.close();
+  await expect(page.locator('.title img')).toHaveAttribute('src', /^logo\//);
 });
 
 test('windows that hang do not keep the app from ending', async ({ app, page, acme }) => {
   test.slow();
   const portal = await addSystem(app, page, acme);
   await portal.evaluate(() => {
-    for (let count = 0; count < 4; count += 1) window.open('/portal/', '_blank', 'noopener');
+    for (let count = 0; count < 4; count += 1) window.open('/portal/', '_blank', 'popup,noopener');
   });
   await expect.poll(() => app.windows().length).toBe(2 + 4);
   for (const window of app.windows().filter((it) => it !== page && it !== portal)) {
@@ -435,7 +486,7 @@ test('the app ends in order when several pages have unsaved work', async ({ app,
   await addSystem(app, page, acme);
   const second = await addSystem(app, page, other, 'Example');
   const opening = app.waitForEvent('window');
-  await second.evaluate(() => void window.open('/portal/'));
+  await second.evaluate(() => void window.open('/portal/', '_blank', 'popup'));
   const third = await opening;
   await expect(third.getByRole('heading')).toHaveText('Example');
   for (const page of [second, third]) await leaveUnsaved(page);
