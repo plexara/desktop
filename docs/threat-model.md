@@ -1,6 +1,6 @@
 # Threat model
 
-This is written before the code it covers, and changes with it. The column **State** says whether a defense is built, or in which milestone of [issue #1](https://github.com/plexara/desktop/issues/1) it comes. The server's side of the sign-in is in [txn2/mcp-data-platform#3720](https://github.com/txn2/mcp-data-platform/issues/3720).
+This is written before the code it covers, and changes with it. The column **State** says whether a defense is built, or in which milestone of [issue #1](https://github.com/plexara/desktop/issues/1) it comes. **#10** is the work of [issue #10](https://github.com/plexara/desktop/issues/10), and nothing of it is built. The server's side of the sign-in is in [txn2/mcp-data-platform#3720](https://github.com/txn2/mcp-data-platform/issues/3720).
 
 ## What is worth protecting
 
@@ -8,6 +8,7 @@ This is written before the code it covers, and changes with it. The column **Sta
 - What a person can see and do in each system.
 - The computer: its files, its programs, its camera and microphone.
 - The separation of systems. One system must not learn that another is there.
+- With #10, what runs in the terminals, what was typed there, and the sign-ins that agents keep on the computer.
 
 ## Who may attack
 
@@ -15,12 +16,14 @@ This is written before the code it covers, and changes with it. The column **Sta
 - **A system that is hostile or was taken over.** A person may have added it in good faith.
 - **Somebody who sends links,** by mail or on a web page.
 - **Another program on the computer** that registers `plexara://` or opens such links.
+- **Somebody who writes in a project,** such as a message or a page, to steer the agent of a teammate who lets it read that.
+- **A program in a terminal,** which may be an agent that was steered, or something it loaded.
 - **Somebody on the network.**
 - **Somebody who changes a package or a dependency** on its way to the person.
 
 ## What is outside
 
-- A program that runs as the same person, or as an administrator. It can read the screen, the keyboard and the memory of the app, and it can start the app with Chromium's debugging switches. The key store and the fuses make this harder and do not prevent it.
+- A program that runs as the same person outside of the sandbox of a terminal, or as an administrator. It can read the screen, the keyboard and the memory of the app, and it can start the app with Chromium's debugging switches. The key store and the fuses make this harder and do not prevent it.
 - A computer that is unlocked in somebody else's hands. The person removes it under **Your settings > Desktop app**, and it is signed out within 15 minutes.
 - The portal and the identity provider themselves.
 
@@ -62,7 +65,7 @@ This is written before the code it covers, and changes with it. The column **Sta
 | The logo that a system names attacks the app | It is asked for without cookies or redirects, over HTTPS or from the system itself, up to a megabyte, and only as an image. A page of its own, in a process and a storage of its own, turns it into a bitmap of 192 pixels at most, within five seconds, or is ended. So an image that takes for ever to draw, or attacks what draws it, does not reach the tab bar | Built |
 | A system has the app ask addresses inside the person's network for its logo | It can, over HTTPS, as every web page can. It does not learn the answer | Accepted |
 | Windows ends the app when the computer shuts down | Electron tells the app too late to wait for anything. Files are written whole or not at all, but a renewal that runs in that moment can cost the sign-in, and unsaved work is not asked about | Accepted |
-| A page that is out of sight takes the keyboard, and gets what the person types elsewhere | No page gets it by opening or by going to another one (`focusOnNavigation`). The app gives it to the page that comes in sight | Built |
+| A page that is out of sight takes the keyboard, and gets what the person types elsewhere | No page gets it by opening or by going to another one (`focusOnNavigation`). The app gives it to the page that comes in sight. With #10 this does not hold for the agents page and what follows it, see below | Built |
 | A page that is out of sight asks about unsaved work, and so comes in front of an address that is being typed | The person sees the question of the app, with the name of the system. The address has to be typed again | Accepted |
 
 ## Links
@@ -100,6 +103,76 @@ The app goes on when its window is closed, with the pages of the systems, so tha
 |---|---|---|
 | The app runs and nobody knows | Windows and Linux show an icon beside the clock, and macOS one in the Dock. Each has **Quit**. Not every Linux desktop shows such an icon. There the menu of a tab has **Quit** too, and starting the app again brings its window back. Without a system there is no tab and nothing to count, so on Windows and Linux the app then ends with its window | Built |
 | The app starts at login without having been asked | It is off at first, and only the person turns it on, in a menu. No page and no link can. On Linux it is a file in the person's own `autostart` folder, which holds the path of the app and nothing from outside | Built |
+
+## Agents and their terminals
+
+The app gets a terminal for each project, in which a person runs agents such as Claude Code ([issue #10](https://github.com/plexara/desktop/issues/10)). Until then the app gives a page no program and no file of the computer. A terminal without a sandbox can do what the person can, so this is the most dangerous part of the app.
+
+There are four parts. The **portal** draws an item in its left bar. The **agents page** is a page of the app with the list of projects and the terminal in sight, and lies over the space beside that bar. Each system has one of its own. The **holder** is a process of its own that holds the terminals and outlives the app. The **programs** run in the terminals.
+
+### Who can reach a terminal
+
+| Threat | Defense | State |
+|---|---|---|
+| A page of a portal starts a program, types into a terminal or reads one | It has no message for that. It can ask for the agents page and close it, and is told how many of the projects of its own system have a blocked agent, as a number. It cannot choose a project, a folder or a command. The main process asks the system for the list of projects, and not the page. The agents page has a preload and messages of its own, which count only from its top frame at its exact address, and reach only the terminals of its system | #10 |
+| A page brings the agents page in sight while the person types or clicks, so that the keys go into a terminal, or the second half of a double click allows what an agent asks | The agents page never takes the keyboard by coming in sight. A terminal has it only after the person clicked in the agents page or used a key of the app for it. That click does nothing else, and clicks in the first half second after it came in sight are dropped | #10 |
+| A page closes the agents page while the person types a password in a terminal, and gets the rest of it | The portal gets the keyboard back only after the person clicked in it or used a key of the app. Until then the keys go nowhere | #10 |
+| A page hides, moves or covers the terminal, so that the person types where they do not see it | The page says only how wide its bar is. The app takes a width within narrow limits and otherwise its own, and lays the agents page over all the rest. While that is in sight the portal cannot fill the screen, and one that fills it leaves that first. A menu of the portal is cut off at the edge, or the agents page is hidden whole: the trial decides | #10 |
+| A page imitates the agents page, to have the person type a command or a secret | It can, as it can imitate anything in its own space. It gets what was typed there and nothing runs | Accepted |
+| A page puts a command on the clipboard for the person to paste into a terminal | It can, and the app lets it, for **Copy**. It runs only after the person pasted it, and the app asks before a paste with several lines, see below | Accepted |
+| A `plexara://` link or a notification of a page starts something | Neither can. A notification of a terminal is made by the app and opens that terminal, without typing into it | #10 |
+| Another person on the computer, or a web page, connects to the holder | A socket in a folder that only the person can open, or on Windows a pipe with rights for the person only. Never a port of the network. Both sides check that the other one belongs to the person | #10 |
+| Another person on the computer makes the socket or the pipe first, and gets what is typed | The name of a pipe cannot be guessed, and the app checks who holds the other side before it sends anything | #10 |
+| A program in a terminal connects to the holder, and types into the terminal of another project | The sandbox keeps the socket from it. Where there is no sandbox it can, as a program that runs as the person | #10 |
+| Somebody puts another program in the place of the holder | It is packed with the app, signed where the app is, and started by its full path. Where a copy outside of the app is needed, as for an AppImage and for updates on Windows, it is compared with a checksum in the app before each start | #10 |
+| A newer app reads an older holder wrongly, or the other way round | Their messages have a version, and everything is parsed on both sides. When they do not fit, the app says so and asks before it ends anything | #10 |
+
+### What comes from a Plexara
+
+| Threat | Defense | State |
+|---|---|---|
+| The id or the name of a project becomes a part of a command, a path or a file | An id has only letters, digits, `-` and `_`, and a limit on length, or the project has no terminal. The path of its folder is a hash of the exact origin, the person and the id. A name is only shown, as text | #10 |
+| A system gets the folder or the terminal of a project in another one, by using its id | Everything that belongs to a project is kept under the exact origin, the person and the id together | #10 |
+| A system sends the agent to an MCP server somewhere else, or has the agent put a secret from its environment in the address | The address has the system's own origin, no user name, query or fragment, and a path of letters, digits, `/`, `-`, `_` and `.` only. Some agents replace `${NAME}` in it. The files are made by a writer for JSON or TOML, and not put together as text | #10 |
+| What people wrote in Plexara becomes an instruction on the computer | The instructions that the app writes hold the address and the id, and no other text from the system | #10 |
+| A message or a page in a project steers the agent that reads it | It can try, in every program that reads what others wrote, and the instructions of the app have the agent read the channel first. The app does not turn off the questions an agent asks before it acts, and does not suggest it. The sandbox limits what a steered agent reaches on the computer, where there is one. What it may do in Plexara is up to the rights of the person there | Accepted |
+| The app gives an agent its own session | It does not. Each agent signs in by itself, with what Plexara gives to such a program | #10 |
+| An agent that signs in opens the browser, and with the same service any program outside of the sandbox | It cannot open anything itself. It prints the address and the person clicks it, or a small program of the app passes it on through the check for all links, after the person agreed. It does so through what it prints in its own terminal, and gets no socket of the app or the holder. How the answer of the browser comes back to the agent is a part of the trial | #10 |
+| The person signs out of a system, is refused by it or removes it, and its agents go on | The app says what still runs there and asks whether to end it. An agent has its own sign-in, which the person ends in Plexara. When a system is removed, its terminals end, and the app asks before it deletes files | #10 |
+| Somebody else signs in to the same system on the same account of the computer, and gets the terminals of the person before, with that person's sign-in | Terminals and folders belong to the person who was signed in too. The app does not know who that is today, so it asks the system | #10 |
+
+### What a program can do
+
+| Threat | Defense | State |
+|---|---|---|
+| A program reads or changes the person's files | A sandbox around everything that runs in the terminal, the shell too. It gives the folder of the project, the programs of the computer to read, and what an agent needs of its own | #10 |
+| There is no sandbox on a system | Then no row here that names it holds, and a steered agent can do all that the person can. Windows has nothing ready for this. The app says so before the first terminal opens there, and the maintainer decides whether it opens at all | Open |
+| A program in the sandbox writes something that runs outside of it later, such as a hook in the usual settings of an agent, a file the shell reads at its start, or a program in the `PATH` | None of these can be written from inside. An agent gets a place for its settings, its history and its sign-ins that belongs to the project. Its usual one can be neither written nor read, because it holds what the person did in other projects | #10 |
+| A steered agent changes the files that the next one reads: its instructions, its servers, what it may do without asking | It can, in the folder of its project, and nowhere else. The app says when a file that it wrote has changed, and offers to write it again. What the person opens from that folder in another program runs outside of the sandbox | Accepted |
+| A link in the folder leads the app outside of it, when it writes or deletes there | The app follows no symbolic link and no junction in the folder of a project | #10 |
+| A program in the sandbox has another one do the work, such as Docker, the SSH agent, `launchctl`, `open`, Apple events, `systemd-run` or the X server | The sandbox refuses every service and every socket that is not on a short list. The tests try these by name | #10 |
+| A program in a terminal attacks the app: its files, its entry in the key store, its memory, the holder | The sandbox refuses all of them, and signals and debuggers to processes outside of it. For the key store of macOS this depends on what the trial finds, see the sign-in of an agent | #10 |
+| The sandbox of an agent does not start inside of this one, and the person turns it off, and the agent's questions with it | macOS refuses one inside the other. The trial looks for a setting for each agent that keeps its questions. Without one the app says that this agent does not work here | Open |
+| A program reads the sign-in of an agent | The agent needs it, so what runs beside it in the sandbox can read it too. It must be the sign-in for this project and no other, since an agent keeps those for its servers in the same place. On macOS that is the key store, where a rule for files does not help. What this takes, and whether the person then signs in once for each project, is a part of the trial | Open |
+| A program sends what it can read over the network, or reaches servers on this computer and in the person's network | It can. An agent needs the network, and a list of allowed addresses would not hold, since it can write in many places. The computer itself is refused where the system can do that and the sign-in still works | Accepted |
+| A program goes on and nobody knows | The list shows it, **Quit** says how many run, and a terminal that is closed ends what runs in it, children included. On macOS a program that detaches itself can go on, still in the sandbox | #10 |
+| A program gets a secret of the app from its environment | The environment is made new from a short list. Nothing of Electron or the app is in it | #10 |
+| The system asks for the camera or a folder in the name of the app, and the person allows it for a program | On macOS a program in a terminal may count as a part of the app that started it. The trial finds out how the system names it | Open |
+
+### What a terminal shows
+
+| Threat | Defense | State |
+|---|---|---|
+| What a program prints attacks the app | It is drawn and never read as HTML. The engine is WebAssembly in a sandboxed page with nothing of Node.js. That page may compile WebAssembly (`wasm-unsafe-eval`), and no other page of the app | #10 |
+| What a program prints attacks the engine in the holder, which has the rights of the person | The engine runs there as WebAssembly too, or in a process with fewer rights. A terminal whose engine fails ends by itself and does not take others with it | #10 |
+| It reads the clipboard, or puts a command there for the person to paste | Reading is refused. Writing works only from the terminal in sight, with a limit on length, and the app shows that it happened | #10 |
+| It has the terminal answer with text that the shell then runs | The answers that a program can ask for have a fixed form. Those with text that it chose itself, such as the title, are refused. Only the holder answers, and once: what is drawn again when the app comes back is not answered | #10 |
+| A link shows one address and opens another | A click shows the real address first, when it is not the text itself. It then goes through the check for all links: `https:`, `http:` and `mailto:` | #10 |
+| A title or a notification imitates the app or another project | It begins with the name of the system and the project, which the program cannot change. Its text is cleaned and cut, and there are ten a minute for each terminal | #10 |
+| A program shows a false mark, such as *done* | It can. A mark is a help and not a permission, and nothing happens because of it | Accepted |
+| A paste with several lines runs at once | The app asks first. It does not ask when an agent that it knows is in front, which it tells from the program that runs and not from what is shown. That the program says it takes a paste as one piece is not enough, because any output can say that. Control characters are taken out | #10 |
+| It prints so much that the app stands still | The holder keeps a limited number of lines and slows the program down. Only the terminal in sight is drawn | #10 |
+| What was in a terminal is found on the disk | The app writes none of it, and nothing of it is in a log. An agent keeps its own history, as it does everywhere | #10 |
 
 ## Packages and supply chain
 
